@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -48,9 +49,27 @@ func (s SSH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	if s.Config.SSHPasswordFile != "" {
 		c = exec.CommandContext(ctx, "sshpass", "-f", s.Config.SSHPasswordFile, "ssh", "-T", "-p", fmt.Sprint(port), "-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1", "-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", "-o", "UserKnownHostsFile="+s.Config.KnownHosts, s.Config.Manager, strings.Join(q, " "))
 	}
-	b, e := c.CombinedOutput()
+	// Log streaming is unstructured; inventory and inspection commands require
+	// clean stdout because SSH can emit first-connection warnings on stderr.
+	if len(args) >= 3 && args[0] == "docker" && args[1] == "service" && args[2] == "logs" {
+		b, e := c.CombinedOutput()
+		if e != nil {
+			return nil, fmt.Errorf("SSH Docker command failed: %w: %.2048s", e, b)
+		}
+		return b, nil
+	}
+	return sshCommandOutput(c)
+}
+
+func sshCommandOutput(c *exec.Cmd) ([]byte, error) {
+	b, e := c.Output()
 	if e != nil {
-		return nil, fmt.Errorf("SSH Docker command failed: %w: %.2048s", e, b)
+		var exitErr *exec.ExitError
+		var detail []byte
+		if errors.As(e, &exitErr) {
+			detail = exitErr.Stderr
+		}
+		return nil, fmt.Errorf("SSH Docker command failed: %w: %.2048s", e, detail)
 	}
 	return b, nil
 }

@@ -81,6 +81,12 @@ func TestManagerConnectionLifecycle(t *testing.T) {
 	if err != nil || restored.snapshot().SSHPasswordFile != saved.snapshot().SSHPasswordFile {
 		t.Fatal("failed probe replaced connection")
 	}
+	m.probe = func(context.Context, Config) ([]byte, error) {
+		return []byte("unexpected remote shell banner\n{}"), nil
+	}
+	if w := call("POST", "/api/v1/manager/test", body, true); w.Code != 502 || !strings.Contains(w.Body.String(), "unreadable status response") {
+		t.Fatal("malformed response misreported as non-manager")
+	}
 }
 
 func TestConnectionValidation(t *testing.T) {

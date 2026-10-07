@@ -180,7 +180,12 @@ func (a *API) connectionRoutes(mux *http.ServeMux) {
 				LocalNodeState   string
 				ControlAvailable bool
 			}
-			if json.Unmarshal(b, &swarm) != nil || swarm.LocalNodeState != "active" || !swarm.ControlAvailable {
+			if err := json.Unmarshal(b, &swarm); err != nil {
+				log.Printf("manager check: invalid Docker response: %v", err)
+				http.Error(w, "SSH connected, but Docker returned an unreadable status response. Check container logs and the remote shell startup output.", 502)
+				return
+			}
+			if swarm.LocalNodeState != "active" || !swarm.ControlAvailable {
 				http.Error(w, "SSH connected, but this host is not an active Docker Swarm manager.", 409)
 				return
 			}
