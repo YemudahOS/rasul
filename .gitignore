@@ -9,7 +9,7 @@
 *.user
 *.userosscache
 *.sln.docstates
-*.env
+
 
 # User-specific files (MonoDevelop/Xamarin Studio)
 *.userprefs
@@ -428,7 +428,7 @@ FodyWeavers.xsd
 #*.lscache
 
 # Rasul local configuration and runtime state
-/rasul.json
+
 /routes.json
 /.routes-*
 
@@ -436,9 +436,9 @@ FodyWeavers.xsd
 /app/rasul/node_modules/
 /app/rasul/dist/
 
-/app/rasul/.env.local
+
 
 /.apache-removal-result.json
 
 /bin/
-/.env.rasul
+

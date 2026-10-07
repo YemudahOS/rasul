@@ -1,0 +1,36 @@
+version: '3.8'
+
+# Deploy on the manager after Rasul has created rasul-network and a
+# rasul-proxy service is attached to it. This stack only runs the connector.
+services:
+  caresentra-tunnel:
+    image: cloudflare/cloudflared:latest
+    command:
+      - tunnel
+      - --no-autoupdate
+      - --protocol
+      - http2
+      - run
+      - --token-file
+      - /run/secrets/caresentra_tunnel_token
+    secrets:
+      - caresentra_tunnel_token
+    networks:
+      - rasul-network
+    deploy:
+      replicas: 1
+      restart_policy:
+        condition: any
+        delay: 5s
+      resources:
+        limits:
+          cpus: '0.50'
+          memory: 256M
+
+networks:
+  rasul-network:
+    external: true
+
+secrets:
+  caresentra_tunnel_token:
+    external: true

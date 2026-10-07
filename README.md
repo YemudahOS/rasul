@@ -18,6 +18,43 @@ Run **one control replica**, with a persistent writable state directory. It crea
 
 Place the control API behind TLS and an access-controlled reverse proxy. The server itself listens on HTTP for this deployment topology. Route polling strictly requires HTTPS, checks system trust, and must use a private trusted control endpoint. Publish the proxy through a TLS ingress. Do not publish the control listener directly to the Internet.
 
+## Cloudflare Tunnel ingress
+
+For applications published through Cloudflare Tunnel, use this request path:
+
+```text
+Public hostname -> Cloudflare -> cloudflared -> Rasul proxy -> versioned Swarm service
+```
+
+Run `cloudflared` as a separate Swarm service attached to `rasul-network`, alongside a service named `rasul-proxy` running Rasul in `-mode proxy`. The local Docker Compose service runs control/dashboard mode; it is not the application traffic proxy. With tunnel ingress, the proxy and application services do not need published host ports. The connector requires outbound connectivity to Cloudflare.
+
+For a remotely managed tunnel, set each application's service URL in Cloudflare to `http://rasul-proxy:8080`. Set its HTTP Host Header to the matching application's `host` in `rasul.json`, such as `orange.example.com`. For a locally managed tunnel, adapt `cloudflared.example.yml`; mount its configuration read-only and supply the tunnel credentials JSON through a Docker secret named `cloudflared_credentials`. Keep credentials out of Git, images, and application configuration. Configure DNS/public hostname routes through Cloudflare separately. Remove example hostname entries for applications that do not use the tunnel.
+
+All connector replicas serving a given public hostname must target Rasul's proxy. Connecting directly to `stable`, `latest`, `testing`, or a specific revision bypasses Rasul's traffic selection. Keep connector lifecycle separate from application releases: retaining old revisions must not create additional tunnel connectors inside those revisions. Existing tunnels are not changed or managed automatically by Rasul.
+
+Disable Cloudflare caching for API routes and deployment traffic experiments when each request must reach the router. Weight changes apply to new requests after the proxy refreshes its route snapshot (normally once per second); existing WebSocket connections stay on their selected revision. Protect any separately exposed dashboard/control hostname with Cloudflare Access and retain Rasul's authentication. Raw SMSC/SMPP traffic requires a separate transport design because Rasul's router handles HTTP/WebSocket traffic.
+
+This configuration publishes incoming requests. If an application needs outbound internet access, specify that requirement separately; a published Cloudflare Tunnel hostname does not configure a general outbound gateway.
+
+References: [Tunnel routing](https://developers.cloudflare.com/tunnel/concepts/routing/), [origin parameters](https://developers.cloudflare.com/tunnel/reference/origin-parameters/), and [local configuration](https://developers.cloudflare.com/tunnel/features/locally-managed-tunnels/configuration-file/).
+
+### Migrating the caresentra Compose example
+
+The reference `caresentra-tunnel` is a remotely managed, token-authenticated tunnel. Its public hostname routing lives in Cloudflare, rather than in the Compose file. `cloudflared.swarm.example.yml` retains the HTTP/2 transport setting and loads the replacement token from an external Swarm secret. Pin the connector image to a tested version or digest before production rollout; the example uses `latest` to match the reference.
+
+Rotate any token previously pasted into chat or committed in Compose. On the Swarm manager, securely create `caresentra_tunnel_token` from the replacement token using `docker secret create caresentra_tunnel_token -` with standard input. Do not put the token in shell command arguments. Subsequent rotations require a new secret name and a service update because Swarm secrets are immutable.
+
+Use the app entry in `rasul.caresentra.example.json` as a template to merge into your existing configuration; replace its placeholder hostname with the actual public hostname. Port 3000 comes from the reference and must match the image's listener. Publish `stable` and `testing` image tags alongside `latest` before deploying those channels. The original reference only establishes that `latest` exists. Deploy the application through Rasul, bring up the separate `rasul-proxy` service on the overlay, and then deploy the connector:
+
+```sh
+docker stack config -c cloudflared.swarm.example.yml
+docker stack deploy -c cloudflared.swarm.example.yml rasul-edge
+```
+
+In the Cloudflare tunnel route, change the service URL from `http://caresentra:3000` (if that is the current origin) to `http://rasul-proxy:8080` and set HTTP Host Header to the actual configured public hostname. Verify the new route before removing the old Compose connector; every connector for this tunnel must be able to reach the same proxy origin. Do not deploy a standalone caresentra service from the connector stack: Rasul owns the versioned application services. Swarm uses `deploy.restart_policy`; this example intentionally omits Compose's `container_name` and `depends_on`. Startup ordering alone does not establish readiness; check connector logs, proxy route synchronization, and the public endpoint.
+
+Applications still make outbound HTTP requests over the workers' ordinary network/NAT path. The `cloudflared` connector's outbound HTTP/2 connection carries incoming tunnel traffic and its responses; it does not redirect arbitrary application requests to external APIs. The reference does not configure an outbound proxy or fixed egress IP.
+
 ## Deployment webhook
 
 Send a Docker Hub-shaped push payload to `POST /api/v1/docker-webhook` with `Authorization: Bearer <RASUL_WEBHOOK_TOKEN>`:
