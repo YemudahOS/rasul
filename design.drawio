@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram id="1U4bqmdJxP5ZAoZ8qk25" name="Page-1">
-        <mxGraphModel dx="1080" dy="779" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+        <mxGraphModel dx="1930" dy="779" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -127,8 +127,26 @@
                         <mxPoint x="360" y="600" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="5LL5Z73CyjVJuEkAclow-1" parent="1" style="aspect=fixed;sketch=0;html=1;dashed=0;whitespace=wrap;verticalLabelPosition=bottom;verticalAlign=top;fillColor=#2875E2;strokeColor=#ffffff;points=[[0.005,0.63,0],[0.1,0.2,0],[0.9,0.2,0],[0.5,0,0],[0.995,0.63,0],[0.72,0.99,0],[0.5,1,0],[0.28,0.99,0]];shape=mxgraph.kubernetes.icon2;prIcon=pod;fontStyle=1" value="" vertex="1">
+                <mxCell id="5LL5Z73CyjVJuEkAclow-1" parent="1" style="aspect=fixed;sketch=0;html=1;dashed=0;whitespace=wrap;verticalLabelPosition=bottom;verticalAlign=top;fillColor=#2875E2;strokeColor=#ffffff;points=[[0.005,0.63,0],[0.1,0.2,0],[0.9,0.2,0],[0.5,0,0],[0.995,0.63,0],[0.72,0.99,0],[0.5,1,0],[0.28,0.99,0]];shape=mxgraph.kubernetes.icon2;prIcon=pod;fontStyle=0" value="" vertex="1">
                     <mxGeometry height="48" width="50" x="600" y="597" as="geometry"/>
+                </mxCell>
+                <mxCell id="5LL5Z73CyjVJuEkAclow-3" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#DD344C;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.data_encryption_key;" value="" vertex="1">
+                    <mxGeometry height="78" width="62" x="-110" y="522" as="geometry"/>
+                </mxCell>
+                <mxCell id="5LL5Z73CyjVJuEkAclow-4" parent="1" style="strokeWidth=2;html=1;shape=mxgraph.flowchart.database;whiteSpace=wrap;" value="" vertex="1">
+                    <mxGeometry height="60" width="60" x="-110" y="660" as="geometry"/>
+                </mxCell>
+                <mxCell id="5LL5Z73CyjVJuEkAclow-5" edge="1" parent="1" source="QTWWs4kEnZex4IKXhOIJ-3" style="endArrow=classic;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;curved=0;" target="5LL5Z73CyjVJuEkAclow-3" value="">
+                    <mxGeometry height="50" relative="1" width="50" as="geometry">
+                        <mxPoint x="20" y="510" as="sourcePoint"/>
+                        <mxPoint x="210" y="690" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="5LL5Z73CyjVJuEkAclow-6" edge="1" parent="1" source="5LL5Z73CyjVJuEkAclow-3" style="endArrow=classic;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;edgeStyle=orthogonalEdgeStyle;rounded=0;curved=0;" target="5LL5Z73CyjVJuEkAclow-4" value="">
+                    <mxGeometry height="50" relative="1" width="50" as="geometry">
+                        <mxPoint x="160" y="740" as="sourcePoint"/>
+                        <mxPoint x="210" y="690" as="targetPoint"/>
+                    </mxGeometry>
                 </mxCell>
             </root>
         </mxGraphModel>

@@ -25,16 +25,20 @@ type Dashboard struct {
 }
 
 func NewDashboard() (*Dashboard, error) {
+	passwordFile := os.Getenv("RASUL_ROOT_PASSWORD_FILE")
+	if passwordFile == "" {
+		passwordFile = "root-password.txt"
+	}
 	password := os.Getenv("RASUL_ROOT_PASSWORD")
 	if password == "" {
-		b, e := os.ReadFile("root-password.txt")
+		b, e := os.ReadFile(passwordFile)
 		if os.IsNotExist(e) {
 			raw := make([]byte, 48)
 			if _, e = rand.Read(raw); e != nil {
 				return nil, e
 			}
 			password = base64.RawURLEncoding.EncodeToString(raw)
-			f, e := os.OpenFile("root-password.txt", os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			f, e := os.OpenFile(passwordFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 			if e != nil {
 				return nil, e
 			}

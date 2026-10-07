@@ -55,7 +55,7 @@ func Main() {
 		if e != nil {
 			log.Fatal(e)
 		}
-		log.Println("Dashboard login: root; password from RASUL_ROOT_PASSWORD or root-password.txt")
+		log.Println("Dashboard login: root; password from RASUL_ROOT_PASSWORD or the configured password file")
 		handler = api.Handler()
 	case "proxy":
 		if len(*endpoint) < 8 || (*endpoint)[:8] != "https://" {

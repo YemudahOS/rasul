@@ -57,7 +57,7 @@ Rasul runs two separate processes: `control` deploys versioned Swarm services th
 
 `make run-prod` and `make run-backend` automatically generate missing API and webhook tokens using cryptographic randomness (64 hexadecimal characters each). Tokens persist in `state/tokens.json`, excluded from Git and image builds, and are never printed in logs. Existing environment tokens take precedence. Keep the token file private and backed up; deleting it changes generated credentials and requires updating webhook senders and proxy credentials. Proxy mode requires the control API token explicitly and does not generate its own token.
 
-The Makefile copies `rasul.production.example.json` to `rasul.json` if missing. Edit the copied manager, worker, and hostname placeholders before deploying. When using Compose, run `make init-config` on the host before `docker compose up -d --build --wait`, because bind-mounted configuration must exist before the container starts. For the registry-image deployment file, explicitly run `docker compose -f docker-compose.yml up -d --build` to rebuild the changed startup code; plain Compose selects `compose.yaml` when both files exist. Both files require the existing `root-password.txt` on the host. `.env.rasul` is optional in `compose.yaml`; generated container tokens persist in the `rasul-state` volume at `/data/state/tokens.json`. Existing `.env.rasul` tokens remain supported. Root login credentials are separate and continue to use the existing password file or environment variable.
+The container creates configuration, API/webhook tokens, and a root password in its persistent `/data/state` volume on first startup. No host configuration, password file, or environment file is required. Existing files in the volume are preserved. Local Makefile startup still copies the production configuration template when missing.
 
 Copy `rasul.example.json` to `rasul.json`, configure repositories, exact allowed tags, domains, application ports and replica counts. Ordinary release tags are immutable identifiers: pushing a replacement under an existing release tag does not redeploy it. The special channels `stable`, `latest`, and `testing` resolve to registry digests on each push; changed digests create new services and retain old ones. Authenticate the manager's Docker CLI to private registries beforehand. Channel resolution uses `docker pull` on the manager, which requires enough disk space and image support for the manager's architecture.
 
@@ -204,34 +204,44 @@ docker build -t rasul:local .
 
 Production uses one Go listener on port 8080 for both the dashboard and API. The development frontend uses Vite and its configured API proxy. Tini forwards container stop signals to the Make/backend process group.
 
-Mount your configuration at `/data/rasul.json` and supply the existing API, webhook, and root-password environment variables or secret mounts. For persistent route state, mount a writable volume at `/data/state` and set `RASUL_ARGS=-state /data/state/routes.json`. Avoid mounting a volume over all of `/data`, which would hide the built binary, dashboard, and Makefile. Keep the SSH identity and known_hosts mounts read-only.
+## Packaged Compose startup
 
-## Starting the configured container
-
-Use Docker Compose from the repository root:
+From a source checkout:
 
 ```sh
 docker compose up -d --build --wait
 ```
 
-Open **http://localhost:9080**. Compose mounts `rasul.json` at `/data/rasul.json`, mounts the existing `root-password.txt` read-only, loads `.env.rasul`, and stores routes/release history in the `rasul-state` named volume. The Go server listens on 8080 inside the container; the default host port is 9080 to coexist with a local Go process. Set `RASUL_HTTP_PORT` before starting Compose to choose another host port.
-
-`.env.rasul` contains the API and webhook tokens. It was initialized locally using existing environment tokens when available, otherwise using cryptographic random values. It is excluded from Git and the Docker build context. The root username/password stay the same as your local root-password.txt. Existing tokens and passwords are not replaced by Compose startup.
-
-On another machine, prepare rasul.json, root-password.txt and .env.rasul before starting. To generate missing credential files in Git Bash/Linux without replacing existing files:
+For a remote server, copy only `docker-compose.yml`, then run:
 
 ```sh
-if [ ! -f .env.rasul ]; then
-  printf 'RASUL_API_TOKEN=%s\nRASUL_WEBHOOK_TOKEN=%s\n' "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" > .env.rasul
-fi
-if [ ! -f root-password.txt ]; then
-  openssl rand -base64 48 > root-password.txt
-fi
+docker compose -f docker-compose.yml up -d --pull always --wait
 ```
+
+The updated image must first be built and published as `yemudah/rasul:latest`; pulling an older release will not contain this startup behavior. The image contains the compiled dashboard/backend, Makefile and configuration template. First startup generates missing files in the `rasul-state` named volume:
+
+- `/data/state/rasul.json`: deployment configuration, initially using placeholders.
+- `/data/state/root-password.txt`: randomly generated root login password.
+- `/data/state/tokens.json`: independent API and webhook credentials.
+- `/data/state/routes.json`: route and release history, written when state changes.
+
+Open http://localhost:9080 and sign in as `root`. Retrieve the password privately in your terminal:
 
 ```sh
-docker compose logs -f rasul
-docker compose stop
+docker compose exec rasul cat /data/state/root-password.txt
 ```
 
-For actual Swarm deployments, replace the manager placeholders and add read-only SSH identity/known_hosts mounts matching the configured paths. When serving through an HTTPS reverse proxy, set RASUL_SECURE_COOKIES=true and preserve Host/Origin. Keep the state volume mounted at /data/state rather than all of /data so built assets stay visible.
+The port is bound to localhost by default. On a remote server, use an SSH forward such as `ssh -L 9080:127.0.0.1:9080 root@your-server`, or configure your authenticated HTTPS ingress/tunnel. The dashboard/control listener is separate from the application traffic proxy. Set `RASUL_SECURE_COOKIES=true` when using HTTPS.
+
+Configuration placeholders allow the dashboard to start, but are not usable deployment destinations. Export, edit, and import configuration before deploying (the Config screen is currently read-only):
+
+```sh
+docker compose cp rasul:/data/state/rasul.json ./rasul.json
+# Edit manager, workers, ports, repositories and public hostnames in rasul.json.
+docker compose exec -T rasul sh -c 'cat > /data/state/rasul.json' < rasul.json
+docker compose restart rasul
+```
+
+Mount your verified SSH identity and known_hosts read-only at the configured paths for actual Swarm deployment. Application environments/secrets still require separate configuration. A packaged control/dashboard does not provision Swarm workers, SSH credentials, Cloudflare routes, or the separate proxy service.
+
+When upgrading from the old host bind mounts, import your existing rasul.json and root-password.txt into these state paths before relying on the new installation. Existing API/webhook environment values can be passed explicitly; source Compose also accepts the optional `.env.rasul`. Back up the state volume. `docker compose down` retains it; `docker compose down -v` deletes persisted credentials and deployment state. With both Compose filenames present, use `-f docker-compose.yml` for the published image or `-f compose.yaml` for source builds.

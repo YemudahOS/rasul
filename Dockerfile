@@ -19,6 +19,10 @@ COPY --from=frontend /src/app/rasul/dist /data/app/rasul/dist
 COPY Makefile /data/Makefile
 COPY rasul.production.example.json /data/rasul.production.example.json
 WORKDIR /data
+ENV RASUL_CONFIG=/data/state/rasul.json \
+    RASUL_TOKEN_FILE=/data/state/tokens.json \
+    RASUL_ROOT_PASSWORD_FILE=/data/state/root-password.txt \
+    RASUL_ARGS="-state /data/state/routes.json -listen :8080"
 USER rasul
 EXPOSE 8080
 # Forward stop signals to make and its backend process; reap child processes.

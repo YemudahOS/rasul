@@ -4,10 +4,33 @@ import (
 	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestDashboardPersistentPasswordFile(t *testing.T) {
+	t.Setenv("RASUL_ROOT_PASSWORD", "")
+	path := filepath.Join(t.TempDir(), "root-password.txt")
+	t.Setenv("RASUL_ROOT_PASSWORD_FILE", path)
+	first, err := NewDashboard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	password, err := os.ReadFile(path)
+	if err != nil || len(strings.TrimSpace(string(password))) < 32 {
+		t.Fatal("missing generated password")
+	}
+	second, err := NewDashboard()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.PasswordHash != second.PasswordHash {
+		t.Fatal("password changed on restart")
+	}
+}
 
 func dashboardAPI(t *testing.T) *API {
 	t.Helper()

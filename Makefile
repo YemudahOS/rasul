@@ -22,7 +22,8 @@ build-backend:
 # Production: Go serves the compiled dashboard and API on the same origin.
 # Build artifacts once with `make build` or during the Docker image build.
 init-config:
-	@test -f $(RASUL_CONFIG) || { cp rasul.production.example.json $(RASUL_CONFIG) && echo "Created $(RASUL_CONFIG): configure manager, workers and hostnames before deploying."; }
+	@mkdir -p $(dir $(RASUL_CONFIG))
+	@test -f $(RASUL_CONFIG) || { umask 077; cp rasul.production.example.json $(RASUL_CONFIG) && echo "Created $(RASUL_CONFIG): configure manager, workers and hostnames before deploying."; }
 
 run-prod: init-config
 	@test -f $(APP_DIR)/dist/index.html || { echo "Dashboard missing: run make build-app first."; exit 1; }
