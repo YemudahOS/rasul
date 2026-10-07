@@ -4,7 +4,8 @@ services:
     image: rasul:local
     restart: unless-stopped
     env_file:
-      - .env.rasul
+      - path: .env.rasul
+        required: false
     environment:
       RASUL_ARGS: -config /data/rasul.json -state /data/state/routes.json -listen :8080
       RASUL_ROOT_PASSWORD: ${RASUL_ROOT_PASSWORD:-}

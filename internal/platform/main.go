@@ -17,11 +17,19 @@ func Main() {
 	listen := flag.String("listen", ":8080", "listen address")
 	state := flag.String("state", "routes.json", "route state file")
 	endpoint := flag.String("control-url", "", "route snapshot URL (HTTPS)")
+	autoTokens := flag.Bool("auto-tokens", false, "generate and persist missing control tokens")
+	tokenFile := flag.String("token-file", "state/tokens.json", "private startup token file")
 	flag.Parse()
+	if *autoTokens && *mode == "control" {
+		if err := ensureTokens(*tokenFile); err != nil {
+			log.Fatalf("startup tokens: %v", err)
+		}
+		log.Printf("Control tokens loaded; persistent credentials: %s", *tokenFile)
+	}
 	c, e := LoadConfig(*config)
 	if e != nil {
 		if os.IsNotExist(e) {
-			log.Fatalf("configuration %q missing: copy rasul.example.json to that path, edit your manager and application settings, and set RASUL_API_TOKEN and RASUL_WEBHOOK_TOKEN (32+ characters each)", *config)
+			log.Fatalf("configuration %q missing: run make init-config or mount your configuration at that path, then edit manager and application settings", *config)
 		}
 		log.Fatal(e)
 	}

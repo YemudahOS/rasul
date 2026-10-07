@@ -441,4 +441,6 @@ FodyWeavers.xsd
 /.apache-removal-result.json
 
 /bin/
+/state/
+/.env.rasul
 

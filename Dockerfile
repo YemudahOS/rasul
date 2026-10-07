@@ -17,6 +17,7 @@ RUN apk add --no-cache make tini openssh-client ca-certificates && adduser -D -u
 COPY --from=build /src/bin/rasul /data/bin/rasul
 COPY --from=frontend /src/app/rasul/dist /data/app/rasul/dist
 COPY Makefile /data/Makefile
+COPY rasul.production.example.json /data/rasul.production.example.json
 WORKDIR /data
 USER rasul
 EXPOSE 8080

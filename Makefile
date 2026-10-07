@@ -3,8 +3,10 @@
 APP_DIR ?= app/rasul
 RASUL_BIN ?= ./bin/rasul
 RASUL_ARGS ?=
+RASUL_TOKEN_FILE ?= ./state/tokens.json
+RASUL_CONFIG ?= ./rasul.json
 
-.PHONY: build build-app build-backend run-prod run-app run-backend
+.PHONY: build build-app build-backend init-config run-prod run-app run-backend
 
 build: build-app build-backend
 
@@ -19,15 +21,18 @@ build-backend:
 
 # Production: Go serves the compiled dashboard and API on the same origin.
 # Build artifacts once with `make build` or during the Docker image build.
-run-prod:
+init-config:
+	@test -f $(RASUL_CONFIG) || { cp rasul.production.example.json $(RASUL_CONFIG) && echo "Created $(RASUL_CONFIG): configure manager, workers and hostnames before deploying."; }
+
+run-prod: init-config
 	@test -f $(APP_DIR)/dist/index.html || { echo "Dashboard missing: run make build-app first."; exit 1; }
 	@test -x $(RASUL_BIN) || { echo "Backend missing: run make build-backend first."; exit 1; }
 	@echo "Starting Rasul and its dashboard..."
-	exec $(RASUL_BIN) $(RASUL_ARGS)
+	exec $(RASUL_BIN) -auto-tokens -token-file $(RASUL_TOKEN_FILE) -config $(RASUL_CONFIG) $(RASUL_ARGS)
 
 # Optional development frontend. Run the backend in another terminal.
 run-app:
 	cd $(APP_DIR) && npm ci && npm run dev -- --host 0.0.0.0
 
-run-backend:
-	exec $(RASUL_BIN) $(RASUL_ARGS)
+run-backend: init-config
+	exec $(RASUL_BIN) -auto-tokens -token-file $(RASUL_TOKEN_FILE) -config $(RASUL_CONFIG) $(RASUL_ARGS)

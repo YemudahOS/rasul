@@ -4,8 +4,28 @@ services:
   # rasul
   # ==========================================================
   rasul:
+    build: .
     image: yemudah/rasul:latest
     container_name: rasul
     restart: always
     expose:
       - "8080"
+    volumes:
+      - rasul-state:/data/state
+      - type: bind
+        source: ./rasul.json
+        target: /data/rasul.json
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ./root-password.txt
+        target: /data/root-password.txt
+        read_only: true
+        bind:
+          create_host_path: false
+    environment:
+      RASUL_ARGS: -state /data/state/routes.json
+
+volumes:
+  rasul-state:
