@@ -55,13 +55,22 @@ Rasul runs two separate processes: `control` deploys versioned Swarm services th
 
 ## Configuration and startup
 
+### Connect a manager from the dashboard
+
+Open **Configuration → Manager connection** (also reachable from the overview's cluster card). Enter the manager hostname/IP, SSH username, port, and account password. For the current manager, use `165.22.124.181`, username `root`, and the configured SSH port (normally 22). No private-key or known_hosts upload is required. The account must permit SSH password login and have Docker Swarm permissions; Rasul does not change the manager's SSH settings.
+
+**Test connection** verifies SSH and Docker Swarm manager status without changing the active connection. **Save and connect** repeats the check, persists the settings, and applies them immediately. Failed tests leave the previous connection active. Deployments and connection updates cannot run concurrently. The password is stored in a private file beneath the state directory and is not returned by the API or placed in command arguments or logs. Submit credentials through HTTPS or a localhost SSH forward. A blank password preserves existing saved authentication, including legacy key-based connections.
+
+Rasul automatically remembers host keys on the first successful saved connection using SSH's `accept-new` policy. Subsequent changes to a remembered host key are rejected. This trusts the first connection rather than independently verifying its fingerprint; make the initial connection on a trusted network. Updating the password retains remembered host keys. A test with new credentials uses temporary storage and does not commit its host identity; Save and connect performs a fresh check.
+The connection API is `GET /api/v1/manager`, `POST /api/v1/manager/test`, and `POST /api/v1/manager/connect`. These endpoints require existing administrator authentication; cookie writes retain same-origin checks. Public responses contain only the address, port, username, and credential-presence status. A saved connection overrides the SSH settings in rasul.json for control operations; application/network definitions still come from that configuration. Do not switch to another cluster without planning how existing deployment state and proxies will be handled.
+
 `make run-prod` and `make run-backend` automatically generate missing API and webhook tokens using cryptographic randomness (64 hexadecimal characters each). Tokens persist in `state/tokens.json`, excluded from Git and image builds, and are never printed in logs. Existing environment tokens take precedence. Keep the token file private and backed up; deleting it changes generated credentials and requires updating webhook senders and proxy credentials. Proxy mode requires the control API token explicitly and does not generate its own token.
 
 The container creates configuration, API/webhook tokens, and a root password in its persistent `/data/state` volume on first startup. No host configuration, password file, or environment file is required. Existing files in the volume are preserved. Local Makefile startup still copies the production configuration template when missing.
 
 Copy `rasul.example.json` to `rasul.json`, configure repositories, exact allowed tags, domains, application ports and replica counts. Ordinary release tags are immutable identifiers: pushing a replacement under an existing release tag does not redeploy it. The special channels `stable`, `latest`, and `testing` resolve to registry digests on each push; changed digests create new services and retain old ones. Authenticate the manager's Docker CLI to private registries beforehand. Channel resolution uses `docker pull` on the manager, which requires enough disk space and image support for the manager's architecture.
 
-Set two independent random secrets (at least 32 characters): `RASUL_API_TOKEN` and `RASUL_WEBHOOK_TOKEN`. Supply an SSH identity and a known_hosts file verified out of band. SSH uses batch mode and strict host-key checking. The deployment account's Docker access is privileged; isolate it and restrict incoming SSH to the control host.
+Set two independent random secrets (at least 32 characters): `RASUL_API_TOKEN` and `RASUL_WEBHOOK_TOKEN`. Supply an SSH identity and a known_hosts file verified out of band. Key-based SSH uses batch mode and strict host-key checking; dashboard password connections remember the host identity on first use and reject changed keys. The deployment account's Docker access is privileged; isolate it and restrict incoming SSH to the control host.
 
 ```sh
 go run . -mode control -config rasul.json -state /data/routes.json -listen :8080

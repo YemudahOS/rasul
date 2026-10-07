@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 )
@@ -51,6 +52,11 @@ func Main() {
 			log.Fatal(e)
 		}
 		api := &API{Config: c, Store: store, Swarm: Swarm{Config: c, Runner: SSH{c}}, Token: token, WebhookToken: secret}
+		api.Connection, e = openConnection(c, filepath.Join(filepath.Dir(*state), "manager-connection.json"))
+		if e != nil {
+			log.Fatal(e)
+		}
+		api.Swarm.Runner = api.Connection
 		api.Dashboard, e = NewDashboard()
 		if e != nil {
 			log.Fatal(e)

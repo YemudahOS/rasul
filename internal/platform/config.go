@@ -21,11 +21,13 @@ type App struct {
 	TrafficPolicy  string         `json:"traffic_policy,omitempty"`
 }
 type Config struct {
-	Network    string `json:"network"`
-	Manager    string `json:"manager"`
-	Identity   string `json:"identity"`
-	KnownHosts string `json:"known_hosts"`
-	Apps       []App  `json:"apps"`
+	SSHPasswordFile string `json:"ssh_password_file,omitempty"`
+	SSHPort         int    `json:"ssh_port,omitempty"`
+	Network         string `json:"network"`
+	Manager         string `json:"manager"`
+	Identity        string `json:"identity"`
+	KnownHosts      string `json:"known_hosts"`
+	Apps            []App  `json:"apps"`
 }
 
 var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
@@ -45,7 +47,7 @@ func LoadConfig(path string) (Config, error) {
 	if e = json.Unmarshal(b, &c); e != nil {
 		return c, e
 	}
-	if !nameRE.MatchString(c.Network) || !managerRE.MatchString(c.Manager) || c.Identity == "" || c.KnownHosts == "" {
+	if !nameRE.MatchString(c.Network) || !managerRE.MatchString(c.Manager) || (c.Identity == "" && c.SSHPasswordFile == "") || c.KnownHosts == "" || c.SSHPort < 0 || c.SSHPort > 65535 {
 		return c, fmt.Errorf("invalid network or SSH configuration")
 	}
 	names, hosts := map[string]bool{}, map[string]bool{}

@@ -13,6 +13,7 @@ import (
 )
 
 type API struct {
+	Connection          *ManagerConnection
 	Config              Config
 	Store               *Store
 	Swarm               Swarm
@@ -55,6 +56,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("PUT /api/v1/routes/{app}", a.route)
 	m.HandleFunc("POST /api/v1/docker-webhook", a.webhook)
 	a.dashboardRoutes(m)
+	a.connectionRoutes(m)
 	m.Handle("GET /", http.FileServer(http.Dir("app/rasul/dist")))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Rasul-Server", "control")

@@ -21,14 +21,18 @@ func (s SSH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	if strings.HasSuffix(s.Config.Manager, "@manager.example.com") {
 		return nil, fmt.Errorf("Swarm manager is not configured: replace deploy@manager.example.com in /data/state/rasul.json and restart Rasul")
 	}
-	for _, setting := range []struct{ path, label string }{{s.Config.Identity, "SSH identity"}, {s.Config.KnownHosts, "verified known_hosts"}} {
+	settings := []struct{ path, label string }{{s.Config.Identity, "SSH identity"}, {s.Config.KnownHosts, "verified known_hosts"}}
+	if s.Config.SSHPasswordFile != "" {
+		settings = []struct{ path, label string }{{s.Config.SSHPasswordFile, "SSH password"}, {s.Config.KnownHosts, "stored host identity"}}
+	}
+	for _, setting := range settings {
 		f, err := os.Open(setting.path)
 		if err != nil {
 			return nil, fmt.Errorf("%s file is missing or unreadable at %s; mount it read-only and ensure the Rasul user can read it", setting.label, setting.path)
 		}
 		info, err := f.Stat()
 		f.Close()
-		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+		if err != nil || !info.Mode().IsRegular() || (info.Size() == 0 && !(s.Config.SSHPasswordFile != "" && setting.path == s.Config.KnownHosts)) {
 			return nil, fmt.Errorf("%s must be a nonempty regular file at %s", setting.label, setting.path)
 		}
 	}
@@ -36,7 +40,14 @@ func (s SSH) Run(ctx context.Context, args ...string) ([]byte, error) {
 	for i, a := range args {
 		q[i] = quote(a)
 	}
-	c := exec.CommandContext(ctx, "ssh", "-T", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10", "-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile="+s.Config.KnownHosts, "-i", s.Config.Identity, s.Config.Manager, strings.Join(q, " "))
+	port := s.Config.SSHPort
+	if port == 0 {
+		port = 22
+	}
+	c := exec.CommandContext(ctx, "ssh", "-T", "-p", fmt.Sprint(port), "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes", "-o", "ConnectTimeout=10", "-o", "IdentitiesOnly=yes", "-o", "UserKnownHostsFile="+s.Config.KnownHosts, "-i", s.Config.Identity, s.Config.Manager, strings.Join(q, " "))
+	if s.Config.SSHPasswordFile != "" {
+		c = exec.CommandContext(ctx, "sshpass", "-f", s.Config.SSHPasswordFile, "ssh", "-T", "-p", fmt.Sprint(port), "-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1", "-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", "-o", "UserKnownHostsFile="+s.Config.KnownHosts, s.Config.Manager, strings.Join(q, " "))
+	}
 	b, e := c.CombinedOutput()
 	if e != nil {
 		return nil, fmt.Errorf("SSH Docker command failed: %w: %.2048s", e, b)
