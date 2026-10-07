@@ -61,6 +61,7 @@ func (a *API) Handler() http.Handler {
 	a.connectionRoutes(m)
 	a.workerRoutes(m)
 	a.applicationRoutes(m)
+	m.HandleFunc("POST /api/v1/applications/{app}/deploy", a.manualDeploy)
 	m.Handle("GET /", http.FileServer(http.Dir("app/rasul/dist")))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Rasul-Server", "control")
@@ -141,12 +142,25 @@ func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON", 400)
 		return
 	}
+	a.deployApplications(w, r, p.Repository.RepoName, p.PushData.Tag, "")
+}
+
+func (a *API) deployApplications(w http.ResponseWriter, r *http.Request, repository, tag, selectedApp string) {
 	if !a.deployMu.TryLock() {
 		http.Error(w, "deployment busy; retry", 503)
 		return
 	}
 	defer a.deployMu.Unlock()
-	apps := a.currentConfig().PushTargets(p.Repository.RepoName, p.PushData.Tag)
+	apps := a.currentConfig().PushTargets(repository, tag)
+	if selectedApp != "" {
+		selected := []App{}
+		for _, app := range apps {
+			if app.Name == selectedApp {
+				selected = append(selected, app)
+			}
+		}
+		apps = selected
+	}
 	if len(apps) == 0 {
 		http.Error(w, "repository or tag not allowed", 400)
 		return
@@ -170,10 +184,10 @@ func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	cancelPreflight()
 	resolvedDigest := ""
-	if channel(p.PushData.Tag) {
+	if channel(tag) {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 		var err error
-		resolvedDigest, err = a.Swarm.ResolveDigest(ctx, p.Repository.RepoName, p.PushData.Tag)
+		resolvedDigest, err = a.Swarm.ResolveDigest(ctx, repository, tag)
 		cancel()
 		if err != nil {
 			log.Printf("image resolution failed: %v", err)
@@ -183,17 +197,41 @@ func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, app := range apps {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-		revision, err := a.Swarm.deployRevision(ctx, app, p.PushData.Tag, resolvedDigest)
+		revision, err := a.Swarm.deployRevision(ctx, app, tag, resolvedDigest)
 		cancel()
 		if err == nil {
-			err = a.Store.Record(app.Name, p.PushData.Tag, revision)
+			err = a.Store.Record(app.Name, tag, revision)
 		}
 		if err != nil {
 			log.Printf("deploy failed app=%s: %v", app.Name, err)
 			http.Error(w, "deployment failed; retry (completed targets are retained)", 502)
 			return
 		}
-		log.Printf("deployed app=%s tag=%s", app.Name, p.PushData.Tag)
+		log.Printf("deployed app=%s tag=%s", app.Name, tag)
 	}
 	w.WriteHeader(204)
+}
+
+func (a *API) manualDeploy(w http.ResponseWriter, r *http.Request) {
+	if !a.authorized(r) {
+		http.Error(w, "unauthorized", 401)
+		return
+	}
+	var in struct {
+		Tag string `json:"tag"`
+	}
+	if decode(w, r, &in) != nil {
+		http.Error(w, "Provide an allowed image tag", 400)
+		return
+	}
+	app, ok := a.currentConfig().App(r.PathValue("app"))
+	if !ok {
+		http.Error(w, "Unknown application", 404)
+		return
+	}
+	if !allowed(app, in.Tag) {
+		http.Error(w, "Image tag is not allowed for this application", 400)
+		return
+	}
+	a.deployApplications(w, r, app.Repository, in.Tag, app.Name)
 }
