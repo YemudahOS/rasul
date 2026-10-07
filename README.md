@@ -1,5 +1,56 @@
 # Rasul
 
+
+### Install Docker
+```bash
+# Add Docker's official GPG key:
+sudo apt-get update
+sudo apt-get install ca-certificates curl
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+
+# Add the repository to Apt sources:
+echo \
+  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
+  $(. /etc/os-release && echo "${UBUNTU_CODENAME:-$VERSION_CODENAME}") stable" | \
+  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt-get update
+
+
+VERSION_STRING=5:28.4.0-1~ubuntu.24.04~noble
+sudo apt-get install docker-ce=$VERSION_STRING docker-ce-cli=$VERSION_STRING containerd.io docker-buildx-plugin docker-compose-plugin
+
+
+sudo apt-get install docker-compose-plugin
+```
+
+### Find IP or Hostname
+```bash
+ip addr
+hostname -I
+```
+
+
+### Init docker swarm for manager
+```bash
+docker swarm init --advertise-addr
+```
+
+
+```bash
+Swarm initialized: current node (ouz6k1wop3praak7zmvtoua2t) is now a manager.
+
+To add a worker to this swarm, run the following command:
+
+    docker swarm join --token SWMTKN-1-3gcyz153doduou1zyw7m4dilcoshsqqzssuvlq9foscom7vwyx-bdu6oc3bjid423wjdowhm5132 165.22.124.181:2377
+
+To add a manager to this swarm, run 'docker swarm join-token manager' and follow the instructions.
+```
+
+
+---
+
 Rasul runs two separate processes: `control` deploys versioned Swarm services through SSH; `proxy` routes HTTP requests using Swarm service DNS names. The original controllers and local edits remain in the repository, but main no longer exposes their unauthenticated endpoints.
 
 ## Configuration and startup
