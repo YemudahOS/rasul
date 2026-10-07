@@ -5,8 +5,10 @@ import (
 	"log"
 	"net/http"
 
+	"com.rasul/db"
 	"com.rasul/models"
 )
+
 
 func DockerController(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -22,6 +24,7 @@ func DockerController(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+
 	log.Println("===================================")
 	log.Println("Docker image push detected!")
 	log.Println("Repository:", payload.Repository.RepoName)
@@ -30,14 +33,27 @@ func DockerController(w http.ResponseWriter, r *http.Request) {
 	log.Println("Repository URL:", payload.Repository.RepoURL)
 	log.Println("===================================")
 
-	// Example: deploy only when latest is pushed
-	if payload.PushData.Tag == "latest" {
-
-		log.Println("Latest image pushed!")
-		log.Println("Starting deployment...")
-
-		// Put your deployment logic here.
+	tags, ok := db.GetFromDB(payload.Repository.Name)
+	if !ok {
+		log.Println("Repo not found")
+		return
 	}
+
+	for _, tag := range tags {
+		if payload.PushData.Tag == tag {
+			// Deploy to the repo server
+			log.Println("Deploying:", payload.Repository.Name, tag)
+			break
+		}
+	}
+
+
+	// if payload.PushData.Tag == "stable" {
+
+	// 	// Roll back to stable version
+
+	// 	// Put your deployment logic here.
+	// }
 
 	w.WriteHeader(http.StatusOK)
 }
