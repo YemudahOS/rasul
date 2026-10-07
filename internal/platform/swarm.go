@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"slices"
 	"strings"
@@ -17,6 +18,20 @@ type SSH struct{ Config Config }
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 func (s SSH) Run(ctx context.Context, args ...string) ([]byte, error) {
+	if strings.HasSuffix(s.Config.Manager, "@manager.example.com") {
+		return nil, fmt.Errorf("Swarm manager is not configured: replace deploy@manager.example.com in /data/state/rasul.json and restart Rasul")
+	}
+	for _, setting := range []struct{ path, label string }{{s.Config.Identity, "SSH identity"}, {s.Config.KnownHosts, "verified known_hosts"}} {
+		f, err := os.Open(setting.path)
+		if err != nil {
+			return nil, fmt.Errorf("%s file is missing or unreadable at %s; mount it read-only and ensure the Rasul user can read it", setting.label, setting.path)
+		}
+		info, err := f.Stat()
+		f.Close()
+		if err != nil || !info.Mode().IsRegular() || info.Size() == 0 {
+			return nil, fmt.Errorf("%s must be a nonempty regular file at %s", setting.label, setting.path)
+		}
+	}
 	q := make([]string, len(args))
 	for i, a := range args {
 		q[i] = quote(a)

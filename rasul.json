@@ -1,6 +1,6 @@
 {
   "network": "rasul-network",
-  "manager": "deploy@manager.example.com",
+  "manager": "root@165.22.124.181",
   "identity": "/run/secrets/ssh_identity",
   "known_hosts": "/run/secrets/known_hosts",
   "apps": [

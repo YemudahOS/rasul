@@ -1,0 +1,17 @@
+# Copy to compose.ssh.yaml and replace these absolute host paths.
+# Start with: docker compose -f docker-compose.yml -f compose.ssh.yaml up -d
+services:
+  rasul:
+    volumes:
+      - type: bind
+        source: /absolute/path/to/rasul_ssh_identity
+        target: /run/secrets/ssh_identity
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /absolute/path/to/rasul_known_hosts
+        target: /run/secrets/known_hosts
+        read_only: true
+        bind:
+          create_host_path: false

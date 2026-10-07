@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -168,7 +169,14 @@ func (a *API) dashboardRoutes(m *http.ServeMux) {
 		defer cancel()
 		b, e := a.Swarm.Runner.Run(ctx, "docker", "service", "ls", "--filter", "label=rasul.managed=true", "--format", "{{json .}}")
 		if e != nil {
-			http.Error(w, "Cannot reach the Swarm manager. Check SSH configuration.", 502)
+			log.Printf("manager inventory: %v", e)
+			message := "Cannot reach the Swarm manager. Check container logs for the SSH or Docker error."
+			if _, ok := a.Swarm.Runner.(SSH); ok {
+				if strings.HasPrefix(e.Error(), "Swarm manager is not configured:") || strings.Contains(e.Error(), "file is missing or unreadable") || strings.Contains(e.Error(), "must be a nonempty regular file") {
+					message = e.Error()
+				}
+			}
+			http.Error(w, message, 502)
 			return
 		}
 		items := []json.RawMessage{}
