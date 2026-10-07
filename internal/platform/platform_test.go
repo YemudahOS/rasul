@@ -106,10 +106,12 @@ func (f *fakeRunner) Run(ctx context.Context, args ...string) ([]byte, error) {
 		return []byte("rasul"), nil
 	case strings.Contains(s, "network inspect"):
 		return []byte(`[{"Driver":"overlay","Scope":"swarm","Labels":{"rasul.managed":"true"},"Options":{"encrypted":""}}]`), nil
+	case strings.Contains(s, "service ps"):
+		return []byte(`{"DesiredState":"Running","CurrentState":"Running 1 second ago"}`), nil
 	case strings.Contains(s, "service ls"):
 		return []byte(ServiceName(testConfig().Apps[0], "v1.0.0")), nil
 	default:
-		v := map[string]any{"Spec": map[string]any{"Labels": map[string]string{"rasul.managed": "true", "rasul.version": "v1.0.0"}, "TaskTemplate": map[string]any{"ContainerSpec": map[string]string{"Image": "org/demo:v1.0.0@sha256:abc"}}}, "ServiceStatus": map[string]int{"RunningTasks": 1, "DesiredTasks": 1}}
+		v := map[string]any{"Spec": map[string]any{"Mode": map[string]any{"Replicated": map[string]int{"Replicas": 1}}, "Labels": map[string]string{"rasul.managed": "true", "rasul.version": "v1.0.0"}, "TaskTemplate": map[string]any{"ContainerSpec": map[string]string{"Image": "org/demo:v1.0.0@sha256:abc"}}}, "ServiceStatus": map[string]int{"RunningTasks": 1, "DesiredTasks": 1}}
 		b, _ := json.Marshal([]any{v})
 		return b, nil
 	}

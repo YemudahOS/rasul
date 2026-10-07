@@ -230,19 +230,19 @@ func (s Swarm) ReadyRevision(ctx context.Context, a App, t string, revision Rele
 		return fmt.Errorf("invalid revision")
 	}
 	for {
-		b, e := s.Runner.Run(ctx, "docker", "service", "inspect", "--status", revision.Service)
+		b, e := s.Runner.Run(ctx, "docker", "service", "inspect", revision.Service)
 		if e != nil {
 			return e
 		}
 		var v []struct {
 			Spec struct {
+				Mode         struct{ Replicated *struct{ Replicas uint64 } }
 				Labels       map[string]string
 				TaskTemplate struct {
 					ContainerSpec struct{ Image string }
 					Placement     struct{ Constraints []string }
 				}
 			}
-			ServiceStatus struct{ RunningTasks, DesiredTasks uint64 }
 		}
 		if json.Unmarshal(b, &v) != nil || len(v) != 1 {
 			return fmt.Errorf("invalid inspection")
@@ -262,7 +262,18 @@ func (s Swarm) ReadyRevision(ctx context.Context, a App, t string, revision Rele
 				return fmt.Errorf("service placement does not match configured worker; use a new release tag")
 			}
 		}
-		if x.ServiceStatus.DesiredTasks == uint64(a.Replicas) && x.ServiceStatus.RunningTasks == uint64(a.Replicas) {
+		if x.Spec.Mode.Replicated == nil || x.Spec.Mode.Replicated.Replicas != uint64(a.Replicas) {
+			return fmt.Errorf("service replica configuration does not match application")
+		}
+		b, e = s.Runner.Run(ctx, "docker", "service", "ps", "--filter", "desired-state=running", "--no-trunc", "--format", "{{json .}}", revision.Service)
+		if e != nil {
+			return e
+		}
+		running, desired, e := taskCounts(b)
+		if e != nil {
+			return e
+		}
+		if desired == a.Replicas && running == a.Replicas {
 			return nil
 		}
 		select {
@@ -271,4 +282,25 @@ func (s Swarm) ReadyRevision(ctx context.Context, a App, t string, revision Rele
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func taskCounts(data []byte) (running, desired int, err error) {
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var task struct{ DesiredState, CurrentState string }
+		if json.Unmarshal([]byte(line), &task) != nil || task.DesiredState == "" || task.CurrentState == "" {
+			return 0, 0, fmt.Errorf("invalid task status")
+		}
+		if task.DesiredState != "Running" {
+			continue
+		}
+		desired++
+		state := strings.Fields(task.CurrentState)
+		if len(state) > 0 && state[0] == "Running" {
+			running++
+		}
+	}
+	return running, desired, nil
 }

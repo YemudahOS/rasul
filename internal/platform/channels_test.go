@@ -51,6 +51,8 @@ func TestMutableChannelsKeepOldContainersAndRoutes(t *testing.T) {
 			return []byte(c.Network), nil
 		case strings.Contains(cmd, "network inspect"):
 			return []byte(`[{"Driver":"overlay","Scope":"swarm","Labels":{"rasul.managed":"true"},"Options":{"encrypted":""}}]`), nil
+		case strings.Contains(cmd, "service ps"):
+			return []byte(`{"DesiredState":"Running","CurrentState":"Running 1 second ago"}`), nil
 		case strings.Contains(cmd, "service ls"):
 			for n := range created {
 				if strings.Contains(cmd, "name="+n+" ") {
@@ -67,7 +69,7 @@ func TestMutableChannelsKeepOldContainersAndRoutes(t *testing.T) {
 			return nil, nil
 		case strings.Contains(cmd, "service inspect"):
 			d := created[args[len(args)-1]]
-			return []byte(`[{"Spec":{"Labels":{"rasul.managed":"true","rasul.version":"stable","rasul.digest":"` + d + `"},"TaskTemplate":{"ContainerSpec":{"Image":"` + app.Repository + `@` + d + `"}}},"ServiceStatus":{"DesiredTasks":1,"RunningTasks":1}}]`), nil
+			return []byte(`[{"Spec":{"Mode":{"Replicated":{"Replicas":1}},"Labels":{"rasul.managed":"true","rasul.version":"stable","rasul.digest":"` + d + `"},"TaskTemplate":{"ContainerSpec":{"Image":"` + app.Repository + `@` + d + `"}}},"ServiceStatus":{"DesiredTasks":1,"RunningTasks":1}}]`), nil
 		default:
 			t.Fatal("unexpected command", args)
 			return nil, nil

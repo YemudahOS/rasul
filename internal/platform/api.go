@@ -62,6 +62,7 @@ func (a *API) Handler() http.Handler {
 	a.workerRoutes(m)
 	a.applicationRoutes(m)
 	m.HandleFunc("POST /api/v1/applications/{app}/deploy", a.manualDeploy)
+	m.HandleFunc("DELETE /api/v1/services/{service}", a.removeService)
 	m.Handle("GET /", http.FileServer(http.Dir("app/rasul/dist")))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Rasul-Server", "control")

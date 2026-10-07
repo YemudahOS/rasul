@@ -53,7 +53,7 @@ func TestSharedRepositoryConfigAndPush(t *testing.T) {
 	for _, app := range loaded.Apps {
 		found := false
 		for _, call := range f.calls {
-			if slices.Equal(call, []string{"docker", "service", "inspect", "--status", ServiceName(app, "v1.0.0")}) {
+			if slices.Equal(call, []string{"docker", "service", "inspect", ServiceName(app, "v1.0.0")}) {
 				found = true
 			}
 		}
@@ -87,6 +87,8 @@ func TestPinnedWorkerDeployment(t *testing.T) {
 					return []byte(c.Network), nil
 				case strings.Contains(cmd, "network inspect"):
 					return []byte(`[{"Driver":"overlay","Scope":"swarm","Labels":{"rasul.managed":"true"},"Options":{"encrypted":""}}]`), nil
+				case strings.Contains(cmd, "service ps"):
+					return []byte(`{"DesiredState":"Running","CurrentState":"Running 1 second ago"}`), nil
 				case strings.Contains(cmd, "service ls"):
 					if tc.existing {
 						return []byte(ServiceName(app, "v1.0.0")), nil
@@ -95,7 +97,7 @@ func TestPinnedWorkerDeployment(t *testing.T) {
 				case strings.Contains(cmd, "service create"):
 					return []byte("created"), nil
 				default:
-					return []byte(`[{"Spec":{"Labels":{"rasul.managed":"true","rasul.version":"v1.0.0"},"TaskTemplate":{"ContainerSpec":{"Image":"org/demo:v1.0.0@sha256:abc"},"Placement":{"Constraints":["node.role==worker","node.hostname==` + tc.existingNode + `"]}}},"ServiceStatus":{"DesiredTasks":1,"RunningTasks":1}}]`), nil
+					return []byte(`[{"Spec":{"Mode":{"Replicated":{"Replicas":1}},"Labels":{"rasul.managed":"true","rasul.version":"v1.0.0"},"TaskTemplate":{"ContainerSpec":{"Image":"org/demo:v1.0.0@sha256:abc"},"Placement":{"Constraints":["node.role==worker","node.hostname==` + tc.existingNode + `"]}}},"ServiceStatus":{"DesiredTasks":1,"RunningTasks":1}}]`), nil
 				}
 			})
 			err := (Swarm{runner, c}).Deploy(context.Background(), app, "v1.0.0")
