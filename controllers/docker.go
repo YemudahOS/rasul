@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"os/exec"
 
 	"com.rasul/db"
 	"com.rasul/models"
@@ -42,6 +43,26 @@ func DockerController(w http.ResponseWriter, r *http.Request) {
 
 	for _, tag := range tags {
 		if payload.PushData.Tag == tag {
+
+			remoteCommand := "docker compose up /root/docker-compose.yml"
+
+			// ssh into server
+			cmd := exec.Command(
+				"ssh",
+				"root@165.22.124.181",
+				remoteCommand,
+			)
+
+			out, err := cmd.CombinedOutput()
+			if err != nil {
+				log.Println(err)
+				log.Println("Error accessing server")
+				return
+			}
+
+			log.Println(string(out))
+
+
 			// Deploy to the repo server
 			result := fmt.Sprintf("Deploying: %s:%s", payload.Repository.RepoName, tag)
 			log.Println(result)
