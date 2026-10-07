@@ -57,6 +57,10 @@ func Main() {
 			log.Fatal(e)
 		}
 		api.Swarm.Runner = api.Connection
+		api.Workers, e = openWorkers(c, filepath.Join(filepath.Dir(*state), "worker-settings.json"))
+		if e != nil {
+			log.Fatal(e)
+		}
 		api.Dashboard, e = NewDashboard()
 		if e != nil {
 			log.Fatal(e)

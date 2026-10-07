@@ -162,7 +162,7 @@ func (a *API) dashboardRoutes(m *http.ServeMux) {
 			manager = a.Connection.snapshot().Manager
 		}
 		routing := a.Store.Routing()
-		json.NewEncoder(w).Encode(map[string]any{"username": "root", "network": a.Config.Network, "manager": manager, "apps": a.Config.Apps, "routes": routing.Routes, "targets": routing.Targets, "releases": latest, "history": history})
+		json.NewEncoder(w).Encode(map[string]any{"username": "root", "network": a.Config.Network, "manager": manager, "apps": a.workerApps(), "routes": routing.Routes, "targets": routing.Targets, "releases": latest, "history": history})
 	})
 	m.HandleFunc("GET /api/v1/services", func(w http.ResponseWriter, r *http.Request) {
 		if !a.authorized(r) {

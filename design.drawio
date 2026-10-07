@@ -4,24 +4,6 @@
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
-                <mxCell id="iOtvgTY2QRWp37XCruTv-1" connectable="0" parent="1" style="group" value="" vertex="1">
-                    <mxGeometry height="240" width="170" x="-95" y="430" as="geometry"/>
-                </mxCell>
-                <mxCell id="QTWWs4kEnZex4IKXhOIJ-3" parent="iOtvgTY2QRWp37XCruTv-1" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
-                    <mxGeometry height="60" width="120" as="geometry"/>
-                </mxCell>
-                <mxCell id="QTWWs4kEnZex4IKXhOIJ-4" parent="iOtvgTY2QRWp37XCruTv-1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Rusal Application" vertex="1">
-                    <mxGeometry height="30" width="100" x="10" y="15" as="geometry"/>
-                </mxCell>
-                <mxCell id="ERhEvcticCiCsbE9sm7F-4" parent="iOtvgTY2QRWp37XCruTv-1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;dashed=1;dashPattern=8 8;fillColor=none;" value="" vertex="1">
-                    <mxGeometry height="260" width="200" x="-40" y="-20" as="geometry"/>
-                </mxCell>
-                <mxCell id="QTWWs4kEnZex4IKXhOIJ-1" edge="1" parent="1" style="endArrow=classic;html=1;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="QTWWs4kEnZex4IKXhOIJ-3" value="">
-                    <mxGeometry height="50" relative="1" width="50" as="geometry">
-                        <mxPoint x="-35.5" y="290" as="sourcePoint"/>
-                        <mxPoint x="-35.5" y="410" as="targetPoint"/>
-                    </mxGeometry>
-                </mxCell>
                 <mxCell id="QTWWs4kEnZex4IKXhOIJ-2" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Docker push detected" vertex="1">
                     <mxGeometry height="30" width="100" x="-30" y="320" as="geometry"/>
                 </mxCell>
@@ -118,9 +100,9 @@
                         <mxPoint x="430" y="850" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="iOtvgTY2QRWp37XCruTv-33" edge="1" parent="1" source="QTWWs4kEnZex4IKXhOIJ-3" style="endArrow=classic;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;rounded=0;edgeStyle=orthogonalEdgeStyle;" target="iOtvgTY2QRWp37XCruTv-4" value="">
+                <mxCell id="iOtvgTY2QRWp37XCruTv-33" edge="1" parent="1" style="endArrow=classic;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;rounded=0;edgeStyle=orthogonalEdgeStyle;" target="iOtvgTY2QRWp37XCruTv-4" value="">
                     <mxGeometry height="50" relative="1" width="50" as="geometry">
-                        <mxPoint x="170" y="610" as="sourcePoint"/>
+                        <mxPoint x="-35" y="489.9999999999998" as="sourcePoint"/>
                         <mxPoint x="220" y="560" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
@@ -133,9 +115,9 @@
                 <mxCell id="5LL5Z73CyjVJuEkAclow-4" parent="1" style="strokeWidth=2;html=1;shape=mxgraph.flowchart.database;whiteSpace=wrap;" value="" vertex="1">
                     <mxGeometry height="60" width="60" x="-250" y="620" as="geometry"/>
                 </mxCell>
-                <mxCell id="5LL5Z73CyjVJuEkAclow-5" edge="1" parent="1" source="QTWWs4kEnZex4IKXhOIJ-3" style="endArrow=classic;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;curved=0;" target="5LL5Z73CyjVJuEkAclow-3" value="">
+                <mxCell id="5LL5Z73CyjVJuEkAclow-5" edge="1" parent="1" style="endArrow=classic;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;curved=0;" target="5LL5Z73CyjVJuEkAclow-3" value="">
                     <mxGeometry height="50" relative="1" width="50" as="geometry">
-                        <mxPoint x="-120" y="470" as="sourcePoint"/>
+                        <mxPoint x="-95" y="459.9999999999998" as="sourcePoint"/>
                         <mxPoint x="70" y="650" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
@@ -174,6 +156,42 @@
                 </mxCell>
                 <mxCell id="ERhEvcticCiCsbE9sm7F-9" parent="1" style="shape=mxgraph.networks2.icon;aspect=fixed;fillColor=#EDEDED;strokeColor=#000000;gradientColor=#5B6163;network2IconShadow=1;network2bgFillColor=none;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;network2Icon=mxgraph.networks2.firewall;network2IconXOffset=0.0001;network2IconYOffset=0.0001;network2IconW=1;network2IconH=0.608;" value="" vertex="1">
                     <mxGeometry height="30.4" width="50" x="230" y="1014.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-11" parent="1" style="sketch=0;outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#232F3D;strokeColor=none;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=12;fontStyle=0;aspect=fixed;pointerEvents=1;shape=mxgraph.aws4.user;" value="" vertex="1">
+                    <mxGeometry height="78" width="78" x="-430" y="62.19999999999999" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-12" parent="1" style="dashed=0;outlineConnect=0;html=1;align=center;labelPosition=center;verticalLabelPosition=bottom;verticalAlign=top;shape=mxgraph.webicons.github;gradientColor=#DFDEDE" value="" vertex="1">
+                    <mxGeometry height="102.4" width="102.4" x="-200" y="50" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-13" edge="1" parent="1" source="ERhEvcticCiCsbE9sm7F-11" style="endArrow=classic;html=1;rounded=0;edgeStyle=orthogonalEdgeStyle;" target="ERhEvcticCiCsbE9sm7F-12" value="">
+                    <mxGeometry height="50" relative="1" width="50" as="geometry">
+                        <mxPoint x="120" y="250" as="sourcePoint"/>
+                        <mxPoint x="170" y="200" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-14" parent="1" style="image;sketch=0;aspect=fixed;html=1;align=center;fontSize=12;image=img/lib/mscae/Docker.svg;points=[[0.522,0,0],[0.496,1,0],[0.01,0.89,0],[0.99,0.803,0],[0.985,0.244,0],[0.912,0.997,0],[0.038,0.972,0],[0.295,0.107,0]];" value="" vertex="1">
+                    <mxGeometry height="90" width="109.76" x="27.5" y="70" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-15" edge="1" parent="1" source="ERhEvcticCiCsbE9sm7F-12" style="endArrow=classic;html=1;entryX=0.014;entryY=0.572;entryDx=0;entryDy=0;entryPerimeter=0;edgeStyle=orthogonalEdgeStyle;rounded=0;curved=0;" target="ERhEvcticCiCsbE9sm7F-14" value="">
+                    <mxGeometry height="50" relative="1" width="50" as="geometry">
+                        <mxPoint x="160" y="400" as="sourcePoint"/>
+                        <mxPoint x="210" y="350" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-16" edge="1" parent="1" source="ERhEvcticCiCsbE9sm7F-14" style="endArrow=classic;html=1;exitX=0.496;exitY=1;exitDx=0;exitDy=0;exitPerimeter=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;edgeStyle=orthogonalEdgeStyle;rounded=0;curved=0;" target="ERhEvcticCiCsbE9sm7F-18" value="">
+                    <mxGeometry height="50" relative="1" width="50" as="geometry">
+                        <mxPoint x="160" y="400" as="sourcePoint"/>
+                        <mxPoint x="70" y="450" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-17" connectable="0" parent="1" style="group" value="" vertex="1">
+                    <mxGeometry height="60" width="120" x="-90" y="420" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-18" parent="ERhEvcticCiCsbE9sm7F-17" style="rounded=0;whiteSpace=wrap;html=1;" value="" vertex="1">
+                    <mxGeometry height="60" width="120" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-19" parent="ERhEvcticCiCsbE9sm7F-17" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="Rusal Server" vertex="1">
+                    <mxGeometry height="30" width="100" x="10" y="15" as="geometry"/>
                 </mxCell>
             </root>
         </mxGraphModel>

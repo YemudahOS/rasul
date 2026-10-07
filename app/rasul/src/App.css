@@ -16,3 +16,13 @@
 .manager-form input:focus,.manager-form textarea:focus { outline:2px solid #8bd1c6; outline-offset:1px; }
 .manager-actions { display:flex; justify-content:flex-end; gap:12px; }
 @media(max-width:700px) { .manager-address,.manager-key-fields { grid-template-columns:1fr; } }
+.worker-configuration { grid-column:1 / -1; }
+.worker-configuration h2 { display:flex; align-items:center; gap:8px; }
+.worker-content { padding:24px; display:grid; gap:18px; }
+.worker-join-form { background:#f8fbf9; border-bottom:1px solid #e1e8e4; }
+.worker-empty { padding:16px; border-radius:8px; background:#fff8e9; color:#795e25; font-size:13px; }
+.worker-assignments { display:grid; gap:14px; }
+.worker-assignment { display:grid; grid-template-columns:1fr 1fr auto; gap:18px; align-items:center; padding:14px 0; border-top:1px solid #edf1ee; }
+.worker-assignment small { display:block; color:#70817b; margin-top:4px; }
+.worker-assignment select { width:100%; padding:11px; border:1px solid #dbe3df; border-radius:8px; background:white; }
+@media(max-width:700px) { .worker-assignment { grid-template-columns:1fr; } .worker-configuration .panel-heading { flex-wrap:wrap; gap:15px; } }

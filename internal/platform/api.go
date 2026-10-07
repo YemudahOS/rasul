@@ -13,6 +13,7 @@ import (
 )
 
 type API struct {
+	Workers             *WorkerSettings
 	Connection          *ManagerConnection
 	Config              Config
 	Store               *Store
@@ -57,6 +58,7 @@ func (a *API) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/docker-webhook", a.webhook)
 	a.dashboardRoutes(m)
 	a.connectionRoutes(m)
+	a.workerRoutes(m)
 	m.Handle("GET /", http.FileServer(http.Dir("app/rasul/dist")))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Rasul-Server", "control")
@@ -99,6 +101,7 @@ func (a *API) route(w http.ResponseWriter, r *http.Request) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	app = a.workerApp(app)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	selected := map[string]Release{}
@@ -145,6 +148,9 @@ func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer a.deployMu.Unlock()
+	for i := range apps {
+		apps[i] = a.workerApp(apps[i])
+	}
 	preflight, cancelPreflight := context.WithTimeout(r.Context(), 30*time.Second)
 	for _, app := range apps {
 		if err := a.Swarm.Worker(preflight, app); err != nil {

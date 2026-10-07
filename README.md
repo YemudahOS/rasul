@@ -1,5 +1,15 @@
 # Rasul
 
+## Workers in the dashboard
+
+Open **Configuration → Worker configuration** after connecting the manager. **Add worker** accepts a worker's IP/hostname, SSH account, port and password. Docker must already be installed, the account must have Docker access, and the worker must be able to reach the manager's advertised Swarm address. Rasul retrieves the worker join token privately from the manager, joins the server as a worker, and discards its SSH password afterward. Remembered worker host identities persist; joins to servers already in another Swarm or acting as managers are rejected. Repeating a join for a worker already in this cluster is safe. Refresh node inventory after a join if the worker is still starting.
+
+Between trusted Swarm hosts, permit TCP 2377 for manager communication, TCP/UDP 7946 for discovery, UDP 4789 (or the configured data-path port), and IP protocol 50 (ESP) for Rasul's encrypted overlay. Restrict overlay traffic to trusted node addresses. See [Docker's Swarm network requirements](https://docs.docker.com/engine/swarm/swarm-tutorial/#open-protocols-and-ports-between-the-hosts). Docker installation, firewall changes, and leaving another cluster are not performed automatically. Worker onboarding remembers the first server identity; submit credentials through HTTPS or a localhost SSH forward on a trusted initial connection.
+
+Assign each application to an exact hostname from the Ready, Active worker dropdown and click **Save assignment**. The dashboard lists all nodes, including managers and unavailable workers, but only eligible workers can be assigned. Assignments take effect for deployment management immediately and persist in `/data/state/worker-settings.json`; application services retain hard node constraints. Changes to applications with recorded deployed revisions are rejected because moving old and new revisions requires a separate migration plan. Worker assignment changes do not restart services or change traffic weights. Swarm join tokens and worker passwords are not returned by these endpoints or exposed in control logs.
+
+Worker APIs require administrator authentication: `GET /api/v1/workers`, `POST /api/v1/workers/join`, and `PUT /api/v1/workers/{app}` with `{"node_hostname":"actual-worker-hostname"}`. Cookie writes use the existing same-origin checks. Worker settings and application deployment state should be backed up with the persistent volume.
+
 
 ### Install Docker
 ```bash
