@@ -139,3 +139,26 @@ func TestJoinWorkerUsesManagerTokenAndProtectsOtherClusters(t *testing.T) {
 		t.Fatal("join token leaked")
 	}
 }
+
+func TestJoinDiagnosticsRedactTokens(t *testing.T) {
+	secret := "SWMTKN-private-complete-test-token"
+	err := fmt.Errorf("connection to 165.22.124.181:2377 refused; token %s; truncated SWMTKN-private-complete", secret)
+	detail := redactJoinError(err, secret)
+	if strings.Contains(detail, "SWMTKN-") || !strings.Contains(detail, "2377 refused") {
+		t.Fatal("join diagnostics leaked token or lost cause")
+	}
+}
+
+func TestPartialWorkerJoinIsNotRepeated(t *testing.T) {
+	for _, state := range []string{"pending", "error"} {
+		worker := functionRunner(func(_ context.Context, args ...string) ([]byte, error) {
+			if args[1] != "info" {
+				t.Fatal("partial join was mutated")
+			}
+			return []byte(fmt.Sprintf(`{"LocalNodeState":%q,"Error":"context deadline exceeded"}`, state)), nil
+		})
+		if err := joinWorkerSwarm(context.Background(), Swarm{}, worker); err == nil || !strings.Contains(err.Error(), "partial join") {
+			t.Fatal("partial join guidance missing")
+		}
+	}
+}

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,6 +20,17 @@ type WorkerSettings struct {
 	mu         sync.RWMutex
 	path       string
 	placements map[string]string
+}
+
+var joinTokenPattern = regexp.MustCompile(`SWMTKN-[A-Za-z0-9_-]+`)
+
+func redactJoinError(err error, token string) string {
+	message := strings.ReplaceAll(err.Error(), token, "[redacted join token]")
+	message = joinTokenPattern.ReplaceAllString(message, "[redacted join token]")
+	if len(message) > 2048 {
+		message = message[:2048]
+	}
+	return message
 }
 
 type workerNode struct {
@@ -227,8 +239,8 @@ func joinWorkerSwarm(ctx context.Context, manager Swarm, worker Runner) error {
 		return fmt.Errorf("Cannot access Docker on the worker. Check SSH login and Docker permissions")
 	}
 	var status struct {
-		NodeID, LocalNodeState string
-		ControlAvailable       bool
+		NodeID, LocalNodeState, Error string
+		ControlAvailable              bool
 	}
 	if json.Unmarshal(b, &status) != nil {
 		return fmt.Errorf("Worker returned an unreadable Docker status")
@@ -246,6 +258,9 @@ func joinWorkerSwarm(ctx context.Context, manager Swarm, worker Runner) error {
 		return fmt.Errorf("This server is already a manager or belongs to another Swarm. It will not be removed or rejoined automatically")
 	}
 	if status.LocalNodeState != "inactive" {
+		if status.LocalNodeState == "error" || status.LocalNodeState == "pending" {
+			return fmt.Errorf("Worker Swarm state is %s after a partial join. Check connectivity to the manager on TCP 2377, refresh node inventory, and resolve the existing join before retrying", status.LocalNodeState)
+		}
 		return fmt.Errorf("Worker Swarm state is not inactive; resolve it before joining")
 	}
 	b, err = manager.Runner.Run(ctx, "docker", "info", "--format", "{{json .Swarm.RemoteManagers}}")
@@ -270,9 +285,11 @@ func joinWorkerSwarm(ctx context.Context, manager Swarm, worker Runner) error {
 	if !strings.HasPrefix(secret, "SWMTKN-") || strings.ContainsAny(secret, " \r\n\x00") {
 		return fmt.Errorf("Manager returned an invalid worker join token")
 	}
-	// Never return or log token-bearing remote errors.
+	// Redact complete and truncated token strings before surfacing diagnostics.
 	if _, err = worker.Run(ctx, "docker", "swarm", "join", "--token", secret, address); err != nil {
-		return fmt.Errorf("Worker join failed. Verify network access to the manager's advertised Swarm address and refresh inventory before retrying")
+		detail := redactJoinError(err, secret)
+		log.Printf("worker join failed manager_address=%s: %s", address, detail)
+		return fmt.Errorf("Worker join failed using manager %s: %s. Refresh node inventory before retrying; Docker may still be completing the join", address, detail)
 	}
 	return nil
 }
