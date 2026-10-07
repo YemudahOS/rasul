@@ -2,6 +2,7 @@ package controllers
 
 import (
 	"encoding/json"
+	"fmt"
 	"log"
 	"net/http"
 
@@ -33,7 +34,7 @@ func DockerController(w http.ResponseWriter, r *http.Request) {
 	log.Println("Repository URL:", payload.Repository.RepoURL)
 	log.Println("===================================")
 
-	tags, ok := db.GetFromDB(payload.Repository.Name)
+	tags, ok := db.GetFromDB(payload.Repository.RepoName)
 	if !ok {
 		log.Println("Repo not found")
 		return
@@ -42,7 +43,8 @@ func DockerController(w http.ResponseWriter, r *http.Request) {
 	for _, tag := range tags {
 		if payload.PushData.Tag == tag {
 			// Deploy to the repo server
-			log.Println("Deploying:", payload.Repository.Name, tag)
+			result := fmt.Sprintf("Deploying: %s:%s", payload.Repository.RepoName, tag)
+			log.Println(result)
 			break
 		}
 	}
