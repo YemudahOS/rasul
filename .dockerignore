@@ -1,0 +1,10 @@
+.git
+**/node_modules
+**/dist
+**/.env.local
+.env.rasul
+bin
+root-password.txt
+rasul.json
+routes.json
+.test-tmp

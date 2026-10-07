@@ -1,0 +1,90 @@
+package platform
+
+import (
+	"context"
+	"flag"
+	"log"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+)
+
+func Main() {
+	mode := flag.String("mode", "control", "control or proxy")
+	config := flag.String("config", "rasul.json", "application configuration")
+	listen := flag.String("listen", ":8080", "listen address")
+	state := flag.String("state", "routes.json", "route state file")
+	endpoint := flag.String("control-url", "", "route snapshot URL (HTTPS)")
+	flag.Parse()
+	c, e := LoadConfig(*config)
+	if e != nil {
+		if os.IsNotExist(e) {
+			log.Fatalf("configuration %q missing: copy rasul.example.json to that path, edit your manager and application settings, and set RASUL_API_TOKEN and RASUL_WEBHOOK_TOKEN (32+ characters each)", *config)
+		}
+		log.Fatal(e)
+	}
+	token := os.Getenv("RASUL_API_TOKEN")
+	if len(token) < 32 {
+		log.Fatal("RASUL_API_TOKEN must contain at least 32 characters")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	var handler http.Handler
+	switch *mode {
+	case "control":
+		secret := os.Getenv("RASUL_WEBHOOK_TOKEN")
+		if len(secret) < 32 {
+			log.Fatal("RASUL_WEBHOOK_TOKEN must contain at least 32 characters")
+		}
+		store, e := OpenStore(*state, c)
+		if e != nil {
+			log.Fatal(e)
+		}
+		api := &API{Config: c, Store: store, Swarm: Swarm{Config: c, Runner: SSH{c}}, Token: token, WebhookToken: secret}
+		api.Dashboard, e = NewDashboard()
+		if e != nil {
+			log.Fatal(e)
+		}
+		log.Println("Dashboard login: root; password from RASUL_ROOT_PASSWORD or root-password.txt")
+		handler = api.Handler()
+	case "proxy":
+		if len(*endpoint) < 8 || (*endpoint)[:8] != "https://" {
+			log.Fatal("control-url must use HTTPS")
+		}
+		router := NewRouter(c)
+		client := &http.Client{Timeout: 5 * time.Second}
+		if e := FetchRoutes(client, *endpoint, token, router); e != nil {
+			log.Fatal(e)
+		}
+		handler = router
+		go func() {
+			ticker := time.NewTicker(time.Second)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					if e := FetchRoutes(client, *endpoint, token, router); e != nil {
+						log.Printf("route refresh failed; keeping last snapshot: %v", e)
+					}
+				}
+			}
+		}()
+	default:
+		log.Fatal("unknown mode")
+	}
+	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, IdleTimeout: 60 * time.Second, MaxHeaderBytes: 32 << 10}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		server.Shutdown(shutdown)
+	}()
+	log.Printf("Rasul %s listening on %s", *mode, *listen)
+	if e := server.ListenAndServe(); e != nil && e != http.ErrServerClosed {
+		log.Fatal(e)
+	}
+}
