@@ -160,6 +160,21 @@
                         <mxPoint x="260" y="660" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-5" parent="1" style="shape=mxgraph.networks2.icon;aspect=fixed;fillColor=#EDEDED;strokeColor=#000000;gradientColor=#5B6163;network2IconShadow=1;network2bgFillColor=none;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;network2Icon=mxgraph.networks2.firewall;network2IconXOffset=0.0001;network2IconYOffset=0.0001;network2IconW=1;network2IconH=0.608;" value="" vertex="1">
+                    <mxGeometry height="30.4" width="50" x="230" y="589.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-6" parent="1" style="shape=mxgraph.networks2.icon;aspect=fixed;fillColor=#EDEDED;strokeColor=#000000;gradientColor=#5B6163;network2IconShadow=1;network2bgFillColor=none;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;network2Icon=mxgraph.networks2.firewall;network2IconXOffset=0.0001;network2IconYOffset=0.0001;network2IconW=1;network2IconH=0.608;" value="" vertex="1">
+                    <mxGeometry height="30.4" width="50" x="230" y="701.6" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-7" parent="1" style="shape=mxgraph.networks2.icon;aspect=fixed;fillColor=#EDEDED;strokeColor=#000000;gradientColor=#5B6163;network2IconShadow=1;network2bgFillColor=none;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;network2Icon=mxgraph.networks2.firewall;network2IconXOffset=0.0001;network2IconYOffset=0.0001;network2IconW=1;network2IconH=0.608;" value="" vertex="1">
+                    <mxGeometry height="30.4" width="50" x="230" y="800" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-8" parent="1" style="shape=mxgraph.networks2.icon;aspect=fixed;fillColor=#EDEDED;strokeColor=#000000;gradientColor=#5B6163;network2IconShadow=1;network2bgFillColor=none;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;network2Icon=mxgraph.networks2.firewall;network2IconXOffset=0.0001;network2IconYOffset=0.0001;network2IconW=1;network2IconH=0.608;" value="" vertex="1">
+                    <mxGeometry height="30.4" width="50" x="230" y="910" as="geometry"/>
+                </mxCell>
+                <mxCell id="ERhEvcticCiCsbE9sm7F-9" parent="1" style="shape=mxgraph.networks2.icon;aspect=fixed;fillColor=#EDEDED;strokeColor=#000000;gradientColor=#5B6163;network2IconShadow=1;network2bgFillColor=none;labelPosition=center;verticalLabelPosition=bottom;align=center;verticalAlign=top;network2Icon=mxgraph.networks2.firewall;network2IconXOffset=0.0001;network2IconYOffset=0.0001;network2IconW=1;network2IconH=0.608;" value="" vertex="1">
+                    <mxGeometry height="30.4" width="50" x="230" y="1014.6" as="geometry"/>
+                </mxCell>
             </root>
         </mxGraphModel>
     </diagram>
