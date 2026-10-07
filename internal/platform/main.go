@@ -43,6 +43,11 @@ func Main() {
 	var handler http.Handler
 	switch *mode {
 	case "control":
+		applicationsPath := filepath.Join(filepath.Dir(*state), "applications.json")
+		c, e = loadApplications(c, applicationsPath, *state)
+		if e != nil {
+			log.Fatal(e)
+		}
 		secret := os.Getenv("RASUL_WEBHOOK_TOKEN")
 		if len(secret) < 32 {
 			log.Fatal("RASUL_WEBHOOK_TOKEN must contain at least 32 characters")
@@ -51,7 +56,7 @@ func Main() {
 		if e != nil {
 			log.Fatal(e)
 		}
-		api := &API{Config: c, Store: store, Swarm: Swarm{Config: c, Runner: SSH{c}}, Token: token, WebhookToken: secret}
+		api := &API{ApplicationsPath: applicationsPath, Config: c, Store: store, Swarm: Swarm{Config: c, Runner: SSH{c}}, Token: token, WebhookToken: secret}
 		api.Connection, e = openConnection(c, filepath.Join(filepath.Dir(*state), "manager-connection.json"))
 		if e != nil {
 			log.Fatal(e)

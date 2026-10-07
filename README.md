@@ -72,13 +72,13 @@ Open **Configuration → Manager connection** (also reachable from the overview'
 **Test connection** verifies SSH and Docker Swarm manager status without changing the active connection. **Save and connect** repeats the check, persists the settings, and applies them immediately. Failed tests leave the previous connection active. Deployments and connection updates cannot run concurrently. The password is stored in a private file beneath the state directory and is not returned by the API or placed in command arguments or logs. Submit credentials through HTTPS or a localhost SSH forward. A blank password preserves existing saved authentication, including legacy key-based connections.
 
 Rasul automatically remembers host keys on the first successful saved connection using SSH's `accept-new` policy. Subsequent changes to a remembered host key are rejected. This trusts the first connection rather than independently verifying its fingerprint; make the initial connection on a trusted network. Updating the password retains remembered host keys. A test with new credentials uses temporary storage and does not commit its host identity; Save and connect performs a fresh check.
-The connection API is `GET /api/v1/manager`, `POST /api/v1/manager/test`, and `POST /api/v1/manager/connect`. These endpoints require existing administrator authentication; cookie writes retain same-origin checks. Public responses contain only the address, port, username, and credential-presence status. A saved connection overrides the SSH settings in rasul.json for control operations; application/network definitions still come from that configuration. Do not switch to another cluster without planning how existing deployment state and proxies will be handled.
+The connection API is `GET /api/v1/manager`, `POST /api/v1/manager/test`, and `POST /api/v1/manager/connect`. These endpoints require existing administrator authentication; cookie writes retain same-origin checks. Public responses contain only the address, port, username, and credential-presence status. A saved connection overrides the SSH settings in rasul.json for control operations; the overlay network comes from that configuration and application definitions are managed through the dashboard. Do not switch to another cluster without planning how existing deployment state and proxies will be handled.
 
 `make run-prod` and `make run-backend` automatically generate missing API and webhook tokens using cryptographic randomness (64 hexadecimal characters each). Tokens persist in `state/tokens.json`, excluded from Git and image builds, and are never printed in logs. Existing environment tokens take precedence. Keep the token file private and backed up; deleting it changes generated credentials and requires updating webhook senders and proxy credentials. Proxy mode requires the control API token explicitly and does not generate its own token.
 
 The container creates configuration, API/webhook tokens, and a root password in its persistent `/data/state` volume on first startup. No host configuration, password file, or environment file is required. Existing files in the volume are preserved. Local Makefile startup still copies the production configuration template when missing.
 
-Copy `rasul.example.json` to `rasul.json`, configure repositories, exact allowed tags, domains, application ports and replica counts. Ordinary release tags are immutable identifiers: pushing a replacement under an existing release tag does not redeploy it. The special channels `stable`, `latest`, and `testing` resolve to registry digests on each push; changed digests create new services and retain old ones. Authenticate the manager's Docker CLI to private registries beforehand. Channel resolution uses `docker pull` on the manager, which requires enough disk space and image support for the manager's architecture.
+Copy `rasul.example.json` to `rasul.json` for a local run, then configure the manager, applications, and worker placement through the dashboard. Ordinary release tags are immutable identifiers: pushing a replacement under an existing release tag does not redeploy it. The special channels `stable`, `latest`, and `testing` resolve to registry digests on each push; changed digests create new services and retain old ones. Authenticate the manager's Docker CLI to private registries beforehand. Channel resolution uses `docker pull` on the manager, which requires enough disk space and image support for the manager's architecture.
 
 Set two independent random secrets (at least 32 characters): `RASUL_API_TOKEN` and `RASUL_WEBHOOK_TOKEN`. Supply an SSH identity and a known_hosts file verified out of band. Key-based SSH uses batch mode and strict host-key checking; dashboard password connections remember the host identity on first use and reject changed keys. The deployment account's Docker access is privileged; isolate it and restrict incoming SSH to the control host.
 
@@ -174,21 +174,15 @@ Reverse-proxy reference: https://pkg.go.dev/net/http/httputil
 
 The React and Tailwind workspace is in app/rasul. Build it with npm run build in that folder, then run the Go control server and open http://localhost:8080. Login as root using the generated root-password.txt or RASUL_ROOT_PASSWORD. See app/rasul/README.md for development and HTTPS configuration.
 
-## Orange, MTN and SMSC production channels
+## Applications and worker placement
 
-`rasul.production.example.json` contains the three applications:
+New installations start with no applications. In **Configuration → Applications**, click **Add application** and enter its name, image repository (without a tag), public hostname, container HTTP port, and replica count. Then select an exact Ready, Active worker under **Application placement** and click **Save assignment**. Deployments are rejected until a worker is assigned. Manager nodes cannot be selected.
 
-| Application | Image repository | Intended worker | Placeholder domain |
-| --- | --- | --- | --- |
-| funds-orange | yemudah/funds-collection-service | Orange | orange.example.com |
-| funds-mtn | yemudah/funds-collection-service | MTN | mtn.example.com |
-| vas-smsc | yemudah/vas-smsc-service | SMSC | smsc.example.com |
+Application definitions are saved in `applications.json` beside the route state, inside the persistent state volume. Dashboard changes apply immediately; proxies receive host definitions together with their route snapshots. Once this file exists, it is authoritative, including an empty application list. Custom applications from an existing host configuration are imported on first startup. Unused shipped Orange, MTN, and SMSC placeholders are removed during this upgrade; definitions with saved traffic or deployment history are retained.
 
-Each application allows exactly `stable`, `latest`, and `testing`. Its `default_weights` preset is 80/15/5, with `traffic_policy: stable-first`. The server rejects active weights unless stable > latest > testing; zero-weight standby channels are allowed, including stable 100 / latest 0 / testing 0. The preset is a draft for Apply traffic, not automatic traffic activation.
+You can remove an application before it has traffic or deployed revisions. Existing deployments need a planned retirement or migration before removing their definitions or changing their worker. No running Swarm service is deleted by removing an unused definition.
 
-Port 8080 is an assumed HTTP application port. Domains are placeholders. Default worker hostnames are `orange-worker`, `mtn-worker`, and `smsc-worker`. They must match the exact names shown by `docker node ls`; otherwise deployment is rejected. Confirm application ports before production deployment. A configured node must be a ready, active worker. Hard constraints prevent fallback onto another server if the intended worker becomes unavailable. A single pinned worker is not highly available.
-
-Deploy all three channel tags for each repository through the authenticated webhook (three funds pushes produce one service for Orange and one for MTN per channel; three SMSC pushes produce its three services). Workers pull the pinned images when Swarm schedules their tasks. The current local configuration has these three application definitions, with default worker names; manager SSH settings still need your real server details.
+New dashboard applications allow `stable`, `latest`, and `testing`, with a suggested 80/15/5 traffic split. Stable must receive more traffic than latest, and latest more than testing when these channels are active. The preset is a draft; deployment does not activate traffic. Set up public DNS or Cloudflare Tunnel separately and confirm the actual HTTP port.
 
 Moving a channel tag creates a new digest-named revision, adds it to persistent release history, and leaves both running containers and traffic selections unchanged. In Traffic routing, select **newest builds** to promote, or choose an older revision in the channel selector to roll back. Click Apply traffic to save the selection. Proxies fetch weights and selected service names together as one atomic snapshot. No containers restart when routes change.
 
@@ -239,7 +233,8 @@ docker compose -f docker-compose.yml up -d --pull always --wait
 
 The updated image must first be built and published as `yemudah/rasul:latest`; pulling an older release will not contain this startup behavior. The image contains the compiled dashboard/backend, Makefile and configuration template. First startup generates missing files in the `rasul-state` named volume:
 
-- `/data/state/rasul.json`: deployment configuration, initially using placeholders.
+- `/data/state/rasul.json`: base network/SSH configuration, initially using a placeholder manager.
+- `/data/state/applications.json`: application definitions managed through the dashboard.
 - `/data/state/root-password.txt`: randomly generated root login password.
 - `/data/state/tokens.json`: independent API and webhook credentials.
 - `/data/state/routes.json`: route and release history, written when state changes.

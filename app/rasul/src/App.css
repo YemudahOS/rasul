@@ -26,3 +26,5 @@
 .worker-assignment small { display:block; color:#70817b; margin-top:4px; }
 .worker-assignment select { width:100%; padding:11px; border:1px solid #dbe3df; border-radius:8px; background:white; }
 @media(max-width:700px) { .worker-assignment { grid-template-columns:1fr; } .worker-configuration .panel-heading { flex-wrap:wrap; gap:15px; } }
+
+.application-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}.application-configuration .muted{line-height:1.7}.application-configuration .worker-content>.muted{margin-top:18px}@media(max-width:700px){.application-form-grid{grid-template-columns:1fr}}

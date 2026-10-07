@@ -50,33 +50,36 @@ func LoadConfig(path string) (Config, error) {
 	if !nameRE.MatchString(c.Network) || !managerRE.MatchString(c.Manager) || (c.Identity == "" && c.SSHPasswordFile == "") || c.KnownHosts == "" || c.SSHPort < 0 || c.SSHPort > 65535 {
 		return c, fmt.Errorf("invalid network or SSH configuration")
 	}
+	return c, validateApplications(c)
+}
+func validateApplications(c Config) error {
 	names, hosts := map[string]bool{}, map[string]bool{}
 	for _, a := range c.Apps {
 		if !nameRE.MatchString(a.Name) || !repoRE.MatchString(a.Repository) || !hostRE.MatchString(a.Host) || a.Port < 1 || a.Port > 65535 || a.Replicas < 1 || len(a.Tags) == 0 || names[a.Name] || hosts[a.Host] || (a.NodeHostname != "" && !nodeHostnameRE.MatchString(a.NodeHostname)) {
-			return c, fmt.Errorf("invalid or duplicate app %q", a.Name)
+			return fmt.Errorf("invalid or duplicate app %q", a.Name)
 		}
 		names[a.Name] = true
 		hosts[a.Host] = true
 		seenTags := map[string]bool{}
 		for _, t := range a.Tags {
 			if !tagRE.MatchString(t) || seenTags[t] {
-				return c, fmt.Errorf("invalid tag")
+				return fmt.Errorf("invalid tag")
 			}
 			seenTags[t] = true
 		}
 		if a.TrafficPolicy != "" && a.TrafficPolicy != "stable-first" {
-			return c, fmt.Errorf("unknown traffic policy")
+			return fmt.Errorf("unknown traffic policy")
 		}
 		if a.TrafficPolicy == "stable-first" && (len(a.Tags) != 3 || !allowed(a, "stable") || !allowed(a, "latest") || !allowed(a, "testing")) {
-			return c, fmt.Errorf("stable-first requires stable, latest and testing tags")
+			return fmt.Errorf("stable-first requires stable, latest and testing tags")
 		}
 		if len(a.DefaultWeights) > 0 {
 			if err := Validate(c, Routes{a.Name: a.DefaultWeights}); err != nil {
-				return c, fmt.Errorf("invalid default weights for %s: %w", a.Name, err)
+				return fmt.Errorf("invalid default weights for %s: %w", a.Name, err)
 			}
 		}
 	}
-	return c, nil
+	return nil
 }
 func ServiceName(a App, t string) string {
 	h := sha256.Sum256([]byte(a.Repository + ":" + t))

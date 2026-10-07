@@ -201,7 +201,7 @@ func (a *API) dashboardRoutes(m *http.ServeMux) {
 			http.Error(w, "unauthorized", 401)
 			return
 		}
-		app, ok := a.Config.App(r.PathValue("app"))
+		app, ok := a.currentConfig().App(r.PathValue("app"))
 		tag := r.PathValue("tag")
 		if !ok || !allowed(app, tag) {
 			http.Error(w, "unknown service", 404)

@@ -3,7 +3,5 @@
   "manager": "deploy@manager.example.com",
   "identity": "/run/secrets/ssh_identity",
   "known_hosts": "/run/secrets/known_hosts",
-  "apps": [
-    {"name":"funds-orange","repository":"yemudah/funds-orange","host":"orange.example.com","port":8080,"replicas":2,"tags":["v1.0.0","v1.1.0"]}
-  ]
+  "apps": []
 }

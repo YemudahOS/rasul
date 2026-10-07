@@ -13,6 +13,7 @@ import (
 )
 
 type API struct {
+	ApplicationsPath    string
 	Workers             *WorkerSettings
 	Connection          *ManagerConnection
 	Config              Config
@@ -59,6 +60,7 @@ func (a *API) Handler() http.Handler {
 	a.dashboardRoutes(m)
 	a.connectionRoutes(m)
 	a.workerRoutes(m)
+	a.applicationRoutes(m)
 	m.Handle("GET /", http.FileServer(http.Dir("app/rasul/dist")))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Rasul-Server", "control")
@@ -94,13 +96,14 @@ func (a *API) route(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid routing JSON", 400)
 		return
 	}
-	app, ok := a.Config.App(r.PathValue("app"))
-	if !ok || Validate(a.Config, Routes{app.Name: weights}) != nil {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	c := a.currentConfig()
+	app, ok := c.App(r.PathValue("app"))
+	if !ok || Validate(c, Routes{app.Name: weights}) != nil {
 		http.Error(w, "invalid application or weights", 400)
 		return
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
 	app = a.workerApp(app)
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
@@ -138,21 +141,26 @@ func (a *API) webhook(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid JSON", 400)
 		return
 	}
-	apps := a.Config.PushTargets(p.Repository.RepoName, p.PushData.Tag)
-	if len(apps) == 0 {
-		http.Error(w, "repository or tag not allowed", 400)
-		return
-	}
 	if !a.deployMu.TryLock() {
 		http.Error(w, "deployment busy; retry", 503)
 		return
 	}
 	defer a.deployMu.Unlock()
+	apps := a.currentConfig().PushTargets(p.Repository.RepoName, p.PushData.Tag)
+	if len(apps) == 0 {
+		http.Error(w, "repository or tag not allowed", 400)
+		return
+	}
 	for i := range apps {
 		apps[i] = a.workerApp(apps[i])
 	}
 	preflight, cancelPreflight := context.WithTimeout(r.Context(), 30*time.Second)
 	for _, app := range apps {
+		if a.ApplicationsPath != "" && app.NodeHostname == "" {
+			cancelPreflight()
+			http.Error(w, "Assign an application worker from Configuration before deploying", 409)
+			return
+		}
 		if err := a.Swarm.Worker(preflight, app); err != nil {
 			cancelPreflight()
 			log.Printf("worker preflight failed app=%s: %v", app.Name, err)

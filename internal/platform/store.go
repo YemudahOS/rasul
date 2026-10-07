@@ -18,6 +18,7 @@ type ReleaseHistory map[string]map[string][]Release
 type RoutingSnapshot struct {
 	Routes  Routes   `json:"routes"`
 	Targets Releases `json:"targets"`
+	Apps    []App    `json:"apps"`
 }
 type diskState struct {
 	Version int            `json:"version"`
@@ -160,7 +161,7 @@ func (s *Store) Snapshot() Routes { s.mu.RLock(); defer s.mu.RUnlock(); return c
 func (s *Store) Routing() RoutingSnapshot {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return RoutingSnapshot{clone(s.routes), cloneReleases(s.targets)}
+	return RoutingSnapshot{Routes: clone(s.routes), Targets: cloneReleases(s.targets), Apps: copyApps(s.Config.Apps)}
 }
 func (s *Store) Releases() (Releases, ReleaseHistory) {
 	s.mu.RLock()

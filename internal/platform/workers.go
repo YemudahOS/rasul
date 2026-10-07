@@ -55,7 +55,11 @@ func openWorkers(c Config, path string) (*WorkerSettings, error) {
 		return nil, err
 	}
 	for name, host := range s.placements {
-		if _, ok := c.App(name); !ok || !nodeHostnameRE.MatchString(host) {
+		if _, ok := c.App(name); !ok {
+			delete(s.placements, name)
+			continue
+		}
+		if !nodeHostnameRE.MatchString(host) {
 			return nil, fmt.Errorf("invalid saved worker assignment for %s", name)
 		}
 	}
@@ -72,8 +76,9 @@ func (a *API) workerApp(app App) App {
 	return app
 }
 func (a *API) workerApps() []App {
-	apps := make([]App, len(a.Config.Apps))
-	for i, app := range a.Config.Apps {
+	configured := a.currentConfig().Apps
+	apps := make([]App, len(configured))
+	for i, app := range configured {
 		apps[i] = a.workerApp(app)
 	}
 	return apps
@@ -143,11 +148,6 @@ func (a *API) workerRoutes(mux *http.ServeMux) {
 			http.Error(w, "Select an exact worker hostname", 400)
 			return
 		}
-		app, ok := a.Config.App(r.PathValue("app"))
-		if !ok {
-			http.Error(w, "Unknown application", 404)
-			return
-		}
 		if !a.deployMu.TryLock() {
 			http.Error(w, "Deployment or connection update in progress. Try again shortly.", 409)
 			return
@@ -155,6 +155,11 @@ func (a *API) workerRoutes(mux *http.ServeMux) {
 		defer a.deployMu.Unlock()
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		app, ok := a.currentConfig().App(r.PathValue("app"))
+		if !ok {
+			http.Error(w, "Unknown application", 404)
+			return
+		}
 		app = a.workerApp(app)
 		_, history := a.Store.Releases()
 		if in.Hostname != app.NodeHostname && len(history[app.Name]) > 0 {

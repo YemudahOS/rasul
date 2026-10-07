@@ -22,7 +22,7 @@ type Router struct {
 
 func NewRouter(c Config) *Router {
 	r := &Router{Config: c, transport: &http.Transport{DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext, MaxIdleConns: 100, MaxIdleConnsPerHost: 32, IdleConnTimeout: 30 * time.Second, ResponseHeaderTimeout: 15 * time.Second}}
-	empty := RoutingSnapshot{Routes: Routes{}, Targets: Releases{}}
+	empty := RoutingSnapshot{Routes: Routes{}, Targets: Releases{}, Apps: copyApps(c.Apps)}
 	r.snapshot.Store(&empty)
 	return r
 }
@@ -30,11 +30,18 @@ func (r *Router) Update(routes Routes) error {
 	return r.UpdateSnapshot(RoutingSnapshot{Routes: routes, Targets: Releases{}})
 }
 func (r *Router) UpdateSnapshot(snapshot RoutingSnapshot) error {
-	if e := Validate(r.Config, snapshot.Routes); e != nil {
+	c := r.Config
+	if snapshot.Apps != nil {
+		c.Apps = snapshot.Apps
+	}
+	if e := validateApplications(c); e != nil {
+		return e
+	}
+	if e := Validate(c, snapshot.Routes); e != nil {
 		return e
 	}
 	for name, versions := range snapshot.Targets {
-		app, ok := r.Config.App(name)
+		app, ok := c.App(name)
 		if !ok {
 			return &fetchError{400}
 		}
@@ -51,7 +58,7 @@ func (r *Router) UpdateSnapshot(snapshot RoutingSnapshot) error {
 			}
 		}
 	}
-	copy := RoutingSnapshot{clone(snapshot.Routes), cloneReleases(snapshot.Targets)}
+	copy := RoutingSnapshot{Routes: clone(snapshot.Routes), Targets: cloneReleases(snapshot.Targets), Apps: copyApps(c.Apps)}
 	r.snapshot.Store(&copy)
 	return nil
 }
@@ -63,7 +70,8 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	host = strings.ToLower(host)
 	var app App
 	found := false
-	for _, a := range r.Config.Apps {
+	snapshot := r.snapshot.Load()
+	for _, a := range snapshot.Apps {
 		if a.Host == host {
 			app = a
 			found = true
@@ -74,7 +82,6 @@ func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "unknown host", 404)
 		return
 	}
-	snapshot := r.snapshot.Load()
 	weights := snapshot.Routes[app.Name]
 	n, e := rand.Int(rand.Reader, big.NewInt(100))
 	if e != nil {
