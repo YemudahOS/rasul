@@ -1,0 +1,11 @@
+services:
+  
+  # ==========================================================
+  # rasul
+  # ==========================================================
+  rasul:
+    image: yemudah/rasul:latest
+    container_name: rasul
+    restart: always
+    expose:
+      - "8080"
