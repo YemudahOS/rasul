@@ -115,6 +115,7 @@ func (s Swarm) Nodes(ctx context.Context) ([]workerNode, error) {
 }
 
 func (a *API) workerRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("DELETE /api/v1/workers/{node}", a.removeWorker)
 	mux.HandleFunc("POST /api/v1/workers/join", a.joinWorker)
 	mux.HandleFunc("GET /api/v1/workers", func(w http.ResponseWriter, r *http.Request) {
 		if !a.authorized(r) {
