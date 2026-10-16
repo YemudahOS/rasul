@@ -42,17 +42,30 @@ func workerRemovalCheck(ctx context.Context, swarm Swarm, id string, apps []App)
 	if len(assigned) > 0 {
 		return node, fmt.Errorf("Worker is assigned to %s. Reassign or remove these applications before removing the worker", strings.Join(assigned, ", "))
 	}
-	b, err := swarm.Runner.Run(ctx, "docker", "node", "ps", "--filter", "desired-state=running", "--format", "{{.ID}}", id)
+	b, err := swarm.Runner.Run(ctx, "docker", "node", "ps", "--filter", "desired-state=running", "--format", "{{json .}}", id)
 	if err != nil {
 		return node, fmt.Errorf("Cannot verify tasks on this worker")
 	}
 	if len(strings.Fields(string(b))) > 0 {
+		monitoringOnly := true
+		for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+			var task struct{ Name string }
+			if json.Unmarshal([]byte(line), &task) != nil || !strings.HasPrefix(task.Name, monitorServiceName(id)+".") {
+				monitoringOnly = false
+			}
+		}
+		if monitoringOnly {
+			verifier := API{Swarm: swarm}
+			if owned, err := verifier.monitorServiceExists(ctx, id); err == nil && owned {
+				return node, nil
+			}
+		}
 		return node, fmt.Errorf("Worker still has scheduled tasks. Migrate or remove its services before removing it")
 	}
 	return node, nil
 }
 
-func leaveWorker(ctx context.Context, worker Runner, id string) error {
+func leaveWorker(ctx context.Context, worker Runner, id string, before ...func() error) error {
 	b, err := worker.Run(ctx, "docker", "info", "--format", "{{json .Swarm}}")
 	if err != nil {
 		return fmt.Errorf("Cannot access Docker on this worker. Check SSH credentials")
@@ -66,6 +79,11 @@ func leaveWorker(ctx context.Context, worker Runner, id string) error {
 	}
 	if status.ControlAvailable || status.NodeID != id || status.LocalNodeState != "active" {
 		return fmt.Errorf("SSH server does not match the selected active Swarm worker. No changes were made")
+	}
+	for _, hook := range before {
+		if err := hook(); err != nil {
+			return err
+		}
 	}
 	if _, err = worker.Run(ctx, "docker", "swarm", "leave"); err != nil {
 		return fmt.Errorf("Worker could not leave the Swarm. Refresh inventory before retrying")
@@ -122,7 +140,22 @@ func (a *API) removeWorker(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		defer os.RemoveAll(temp)
-		if err = leaveWorker(ctx, SSH{c}, id); err != nil {
+		cleanup := func() error {
+			if a.Monitor == nil {
+				return nil
+			}
+			a.Monitor.mu.Lock()
+			_, installed := a.Monitor.disk.Workers[id]
+			a.Monitor.mu.Unlock()
+			if !installed {
+				return nil
+			}
+			if err := a.uninstallMonitoring(ctx, SSH{c}, id); err != nil {
+				return err
+			}
+			return a.Monitor.revoke(id)
+		}
+		if err = leaveWorker(ctx, SSH{c}, id, cleanup); err != nil {
 			http.Error(w, err.Error(), 409)
 			return
 		}
@@ -157,6 +190,16 @@ func (a *API) removeWorker(w http.ResponseWriter, r *http.Request) {
 		}
 		if !observed {
 			http.Error(w, "Worker left, but the manager has not marked it Down yet. Refresh inventory and retry removal.", 409)
+			return
+		}
+	}
+	if a.Monitor != nil {
+		if err := a.uninstallMonitoring(ctx, nil, id); err != nil {
+			http.Error(w, err.Error(), 409)
+			return
+		}
+		if err := a.Monitor.revoke(id); err != nil {
+			http.Error(w, "Cannot revoke monitoring identity. Retry removal after checking state permissions.", 500)
 			return
 		}
 	}

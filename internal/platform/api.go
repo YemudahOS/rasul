@@ -13,6 +13,7 @@ import (
 )
 
 type API struct {
+	Monitor             *Monitor
 	ApplicationsPath    string
 	Workers             *WorkerSettings
 	Connection          *ManagerConnection
@@ -60,6 +61,8 @@ func (a *API) Handler() http.Handler {
 	a.dashboardRoutes(m)
 	a.connectionRoutes(m)
 	a.workerRoutes(m)
+	a.monitoringRoutes(m)
+	a.securityRoutes(m)
 	a.applicationRoutes(m)
 	m.HandleFunc("POST /api/v1/applications/{app}/deploy", a.manualDeploy)
 	m.HandleFunc("DELETE /api/v1/services/{service}", a.removeService)

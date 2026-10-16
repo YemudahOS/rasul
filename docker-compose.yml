@@ -6,6 +6,8 @@ services:
       - "127.0.0.1:${RASUL_HTTP_PORT:-9080}:8080"
     environment:
       RASUL_ROOT_PASSWORD: ${RASUL_ROOT_PASSWORD:-}
+      RASUL_MONITOR_URL: ${RASUL_MONITOR_URL:-https://system-cicd-workflow.it.com}
+      RASUL_MONITOR_IMAGE: ${RASUL_MONITOR_IMAGE:-yemudah/rasul:latest}
       RASUL_SECURE_COOKIES: ${RASUL_SECURE_COOKIES:-false}
     volumes:
       - rasul-state:/data/state

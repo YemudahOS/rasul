@@ -1,8 +1,10 @@
 package platform
 
 import (
+	"com.rasul/internal/monitoring"
 	"context"
 	"flag"
+	"fmt"
 	"log"
 	"net/http"
 	"os"
@@ -13,6 +15,8 @@ import (
 )
 
 func Main() {
+	agentConfig := flag.String("agent-config", "/etc/rasul-monitor.json", "private monitoring agent configuration")
+	monitorVersion := flag.Bool("monitor-version", false, "print monitoring protocol version")
 	mode := flag.String("mode", "control", "control or proxy")
 	config := flag.String("config", "rasul.json", "application configuration")
 	listen := flag.String("listen", ":8080", "listen address")
@@ -21,6 +25,18 @@ func Main() {
 	autoTokens := flag.Bool("auto-tokens", false, "generate and persist missing control tokens")
 	tokenFile := flag.String("token-file", "state/tokens.json", "private startup token file")
 	flag.Parse()
+	if *monitorVersion {
+		fmt.Println("rasul-monitor-v1")
+		return
+	}
+	if *mode == "agent" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := monitoring.RunAgent(ctx, *agentConfig); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *autoTokens && *mode == "control" {
 		if err := ensureTokens(*tokenFile); err != nil {
 			log.Fatalf("startup tokens: %v", err)
@@ -62,10 +78,15 @@ func Main() {
 			log.Fatal(e)
 		}
 		api.Swarm.Runner = api.Connection
+		api.Monitor, e = openMonitor(filepath.Join(filepath.Dir(*state), "monitoring.json"), os.Getenv("RASUL_MONITOR_URL"), os.Getenv("RASUL_MONITOR_IMAGE"))
+		if e != nil {
+			log.Fatal(e)
+		}
 		api.Workers, e = openWorkers(c, filepath.Join(filepath.Dir(*state), "worker-settings.json"))
 		if e != nil {
 			log.Fatal(e)
 		}
+		go api.Monitor.runSecurity(ctx)
 		api.Dashboard, e = NewDashboard()
 		if e != nil {
 			log.Fatal(e)

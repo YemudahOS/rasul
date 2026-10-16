@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -19,6 +20,12 @@ type SSH struct{ Config Config }
 
 func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\"'\"'") + "'" }
 func (s SSH) Run(ctx context.Context, args ...string) ([]byte, error) {
+	return s.run(ctx, nil, args...)
+}
+func (s SSH) RunInput(ctx context.Context, input []byte, args ...string) ([]byte, error) {
+	return s.run(ctx, input, args...)
+}
+func (s SSH) run(ctx context.Context, input []byte, args ...string) ([]byte, error) {
 	if strings.HasSuffix(s.Config.Manager, "@manager.example.com") {
 		return nil, fmt.Errorf("Swarm manager is not configured: replace deploy@manager.example.com in /data/state/rasul.json and restart Rasul")
 	}
@@ -50,6 +57,9 @@ func (s SSH) Run(ctx context.Context, args ...string) ([]byte, error) {
 		c = exec.CommandContext(ctx, "sshpass", "-f", s.Config.SSHPasswordFile, "ssh", "-T", "-p", fmt.Sprint(port), "-o", "BatchMode=no", "-o", "NumberOfPasswordPrompts=1", "-o", "PreferredAuthentications=password,keyboard-interactive", "-o", "PubkeyAuthentication=no", "-o", "StrictHostKeyChecking=accept-new", "-o", "ConnectTimeout=10", "-o", "UserKnownHostsFile="+s.Config.KnownHosts, s.Config.Manager, strings.Join(q, " "))
 	}
 	// Log streaming is unstructured; inventory and inspection commands require
+	if input != nil {
+		c.Stdin = bytes.NewReader(input)
+	}
 	// clean stdout because SSH can emit first-connection warnings on stderr.
 	if len(args) >= 3 && args[0] == "docker" && args[1] == "service" && args[2] == "logs" {
 		b, e := c.CombinedOutput()

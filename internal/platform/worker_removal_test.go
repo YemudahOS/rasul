@@ -43,7 +43,7 @@ func TestWorkerRemovalAuthorizationAndGuards(t *testing.T) {
 					return []byte("node-1"), nil
 				case "docker node inspect node-1":
 					return []byte(fmt.Sprintf(`[{"ID":"node-1","Description":{"Hostname":"worker-one"},"Spec":{"Role":%q,"Availability":"active"},"Status":{"State":%q}}]`, tc.role, tc.state)), nil
-				case "docker node ps --filter desired-state=running --format {{.ID}} node-1":
+				case "docker node ps --filter desired-state=running --format {{json .}} node-1":
 					return []byte(tc.tasks), nil
 				case "docker node rm node-1":
 					removed = true

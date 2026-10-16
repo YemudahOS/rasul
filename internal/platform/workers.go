@@ -221,7 +221,7 @@ func (a *API) joinWorker(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer os.RemoveAll(dir)
-	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
 	worker := SSH{c}
 	if err := joinWorkerSwarm(ctx, a.Swarm, worker); err != nil {
@@ -236,7 +236,15 @@ func (a *API) joinWorker(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]string{"status": "joined"})
+	result := map[string]string{"status": "joined"}
+	if a.Monitor != nil {
+		if _, err := a.provisionMonitoring(ctx, worker, ""); err != nil {
+			result["monitoring_error"] = err.Error()
+		} else {
+			result["monitoring"] = "installed"
+		}
+	}
+	json.NewEncoder(w).Encode(result)
 }
 
 func joinWorkerSwarm(ctx context.Context, manager Swarm, worker Runner) error {
