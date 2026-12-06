@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 const (
@@ -24,8 +25,21 @@ const (
 var mcmNodePort = regexp.MustCompile(`(?m)^[ \t]+nodePort: \{\{ \.ports\.nodePort \}\}[ \t]*\r?\n`)
 
 func (d *dashboard) installMCM(w http.ResponseWriter, r *http.Request) {
-	if !decodeRequest(w, r, &struct{}{}) {
+	var request struct {
+		Values *string `json:"values,omitempty"`
+	}
+	if !decodeBoundedRequest(w, r, &request, 196608) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid Connection Manager installation request"})
+		return
+	}
+	if request.Values != nil {
+		if strings.TrimSpace(*request.Values) == "" || len(*request.Values) > 65536 {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "provide a Connection Manager Helm values file of up to 64 KiB"})
+			return
+		}
+		d.startOperation(w, "mcm", "", "Starting Connection Manager installation", func(ctx context.Context, progress func(string)) error {
+			return d.cluster.setupMCMWithValues(ctx, *request.Values, progress)
+		})
 		return
 	}
 	values, err := d.mcmValuesPath()
@@ -36,6 +50,19 @@ func (d *dashboard) installMCM(w http.ResponseWriter, r *http.Request) {
 	d.startOperation(w, "mcm", "", "Starting Connection Manager installation", func(ctx context.Context, progress func(string)) error {
 		return d.cluster.setupMCM(ctx, values, progress)
 	})
+}
+
+func (c cluster) setupMCMWithValues(ctx context.Context, values string, progress func(string)) error {
+	dir, err := os.MkdirTemp("", "rasul-mcm-values-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "values.yaml")
+	if err := os.WriteFile(path, []byte(values), 0600); err != nil {
+		return err
+	}
+	return c.setupMCM(ctx, path, progress)
 }
 
 func (d *dashboard) mcmValuesPath() (string, error) {

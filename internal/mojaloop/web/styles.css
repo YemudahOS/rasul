@@ -67,6 +67,10 @@ button:disabled { opacity: .55; cursor: default; }
 .forward-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .forward-state { color: var(--muted); font-size: .82rem; }
 .forward-error { color: #842d2d; font-size: .8rem; overflow-wrap: anywhere; white-space: pre-wrap; margin: 5px 0 0; }
+#mcm-config { color: inherit; background: white; border: 1px solid var(--line); border-radius: 12px; padding: 22px; width: min(620px, 92vw); }
+#mcm-config::backdrop { background: #182b2770; }
+#mcm-config-title { margin: 0; }
+#mcm-values-input { display: block; width: 100%; margin-top: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font: .85rem ui-monospace, monospace; resize: vertical; }
 .table-wrap { overflow: auto; }
 table { width: 100%; border-collapse: collapse; margin-top: 12px; text-align: left; white-space: nowrap; }
 th { color: var(--muted); font-size: .78rem; font-weight: 650; }

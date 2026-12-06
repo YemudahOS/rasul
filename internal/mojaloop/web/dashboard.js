@@ -17,6 +17,8 @@ const adapterMessage = document.querySelector("#adapter-message");
 const setupButton = document.querySelector("#setup");
 const setupHelp = document.querySelector("#setup-help");
 const installMCMButton = document.querySelector("#install-mcm");
+const mcmConfig = document.querySelector("#mcm-config");
+const mcmValuesInput = document.querySelector("#mcm-values-input");
 const configureToolkitButton = document.querySelector("#configure-toolkit");
 const backendNames = { simulator: "Simulator", real: "Real system", unknown: "Unclassified" };
 let polling = false;
@@ -29,6 +31,7 @@ let releaseCheckComplete = false;
 let backendDeployed = false;
 let switchDeployed = false;
 let mcmInstallAvailable = false;
+let serverMCMValues = false;
 let toolkitConfigurationAvailable = false;
 
 async function request(path, options) {
@@ -62,9 +65,11 @@ function updateHubButtons() {
   }
 }
 
-function allowMCMInstall(available) {
+function allowMCMInstall(available, hasServerValues) {
   mcmInstallAvailable = available;
+  serverMCMValues = hasServerValues;
   installMCMButton.disabled = running || !available;
+  installMCMButton.textContent = available && !hasServerValues ? "Configure Connection Manager" : "Install Connection Manager";
 }
 
 function allowToolkitConfiguration(available) {
@@ -272,9 +277,22 @@ setupButton.addEventListener("click", () => {
   }
 });
 installMCMButton.addEventListener("click", () => {
+  if (!serverMCMValues) {
+    mcmConfig.showModal();
+    return;
+  }
   if (window.confirm("Install Connection Manager in mcm-test using the Helm values configured on this server?")) {
     submitOperation("/api/mcm/install", {});
   }
+});
+document.querySelector("#cancel-mcm-config").addEventListener("click", () => mcmConfig.close());
+mcmConfig.addEventListener("close", () => { mcmValuesInput.value = ""; });
+document.querySelector("#mcm-config-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const values = mcmValuesInput.value.trim();
+  if (!values) return;
+  mcmConfig.close();
+  submitOperation("/api/mcm/install", { values });
 });
 configureToolkitButton.addEventListener("click", () => {
   if (window.confirm("Apply the configured HTTPS API address and roll the Testing Toolkit frontend if needed?")) {

@@ -71,4 +71,12 @@ func TestBrowserServicesAndMCMInstallState(t *testing.T) {
 	if w.Code != http.StatusConflict {
 		t.Fatalf("install request without configured values returned %d", w.Code)
 	}
+	r = httptest.NewRequest(http.MethodPost, base+"/api/mcm/install", strings.NewReader(`{"values":"  "}`))
+	r.Header.Set("Origin", base)
+	r.SetBasicAuth("operator", password)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("install request with blank browser values returned %d", w.Code)
+	}
 }

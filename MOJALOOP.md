@@ -198,8 +198,10 @@ chart `17.2.0`. Configure its database and credentials, operator authentication,
 and PKI settings for your environment. If using HTTPS, set `api.url`,
 `api.clientUrl`, and the ingress hostname to match the operator URL.
 
-Rasul checks `$HOME/mcm-values.yaml` by default and detects the file after
-it is created. Pass `-mcm-values` to use another path.
+In **Browser access**, click **Configure Connection Manager**, paste the Helm
+values YAML, and click **Install Connection Manager**. Rasul uses a temporary
+copy for installation. You can also keep the values in
+`$HOME/mcm-values.yaml` or pass `-mcm-values` to use another path.
 
 ```bash
 rasul -public-url https://rasul.example.com \

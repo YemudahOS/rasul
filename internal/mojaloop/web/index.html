@@ -97,6 +97,18 @@
           <button class="secondary small" type="button" data-action="stop" aria-label="Stop Connection Manager access" disabled>Stop</button>
         </div>
       </div>
+      <dialog id="mcm-config" aria-labelledby="mcm-config-title">
+        <h3 id="mcm-config-title">Configure Connection Manager</h3>
+        <p class="hint" id="mcm-values-help">Use Helm values for your database, identity provider, and Vault/PKI. Reference Kubernetes Secrets for credentials.</p>
+        <form id="mcm-config-form">
+          <label for="mcm-values-input">Helm values YAML</label>
+          <textarea id="mcm-values-input" rows="12" required aria-describedby="mcm-values-help" spellcheck="false"></textarea>
+          <div class="hub-actions">
+            <button class="primary" type="submit">Install Connection Manager</button>
+            <button class="secondary" id="cancel-mcm-config" type="button">Cancel</button>
+          </div>
+        </form>
+      </dialog>
     </section>
     <section class="panel releases" aria-labelledby="adapters-title">
       <div class="section-head">

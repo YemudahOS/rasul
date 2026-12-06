@@ -161,7 +161,11 @@ func (d *dashboard) deploy(w http.ResponseWriter, r *http.Request) {
 }
 
 func decodeRequest(w http.ResponseWriter, r *http.Request, target any) bool {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	return decodeBoundedRequest(w, r, target, 4096)
+}
+
+func decodeBoundedRequest(w http.ResponseWriter, r *http.Request, target any, limit int64) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target) == nil && errors.Is(decoder.Decode(new(any)), io.EOF)
 }
