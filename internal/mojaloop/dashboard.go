@@ -1,0 +1,193 @@
+package mojaloop
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+//go:embed web/*
+var webFiles embed.FS
+
+type operation struct {
+	Component    string `json:"component"`
+	DFSP         string `json:"dfsp,omitempty"`
+	State        string `json:"state"`
+	Message      string `json:"message"`
+	Log          string `json:"log,omitempty"`
+	LogTruncated bool   `json:"logTruncated,omitempty"`
+}
+
+type dashboard struct {
+	context          context.Context
+	cluster          cluster
+	password         [32]byte
+	forwards         *forwardManager
+	bootstrap        *ubuntuSetup
+	setupUnavailable string
+	mu               sync.Mutex
+	latest           operation
+}
+
+func newDashboard(ctx context.Context, target cluster, password string) *dashboard {
+	return &dashboard{
+		context: ctx, cluster: target, password: sha256.Sum256([]byte(password)),
+		forwards: newForwardManager(ctx, target.runPortForward),
+	}
+}
+
+func (d *dashboard) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/deployments", d.inventory)
+	mux.HandleFunc("GET /api/dfsps", d.dfspInventory)
+	mux.HandleFunc("GET /api/operation", d.operation)
+	mux.HandleFunc("POST /api/deployments", d.deploy)
+	mux.HandleFunc("POST /api/dfsps/remove", d.removeAdapter)
+	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
+	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
+	mux.HandleFunc("GET /api/setup", d.setupStatus)
+	mux.HandleFunc("POST /api/setup", d.setupServer)
+	static, _ := fs.Sub(webFiles, "web")
+	mux.Handle("GET /", http.FileServerFS(static))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+		host := r.Host
+		if value, _, err := net.SplitHostPort(host); err == nil {
+			host = value
+		}
+		if !strings.EqualFold(host, "localhost") && !net.ParseIP(strings.Trim(host, "[]")).IsLoopback() {
+			http.Error(w, "open the dashboard on localhost", http.StatusForbidden)
+			return
+		}
+		user, pass, ok := r.BasicAuth()
+		hash := sha256.Sum256([]byte(pass))
+		if !ok || user != "operator" || subtle.ConstantTimeCompare(hash[:], d.password[:]) != 1 {
+			w.Header().Set("WWW-Authenticate", `Basic realm="Rasul Mojaloop"`)
+			http.Error(w, "sign in to Rasul", http.StatusUnauthorized)
+			return
+		}
+		if r.Method == http.MethodPost && r.Header.Get("Origin") != "http://"+r.Host {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "submit changes from the dashboard"})
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+	releases, err := d.cluster.releases(ctx, "")
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
+	}
+	result := []release{}
+	for _, item := range releases {
+		hub := item.Namespace == d.cluster.namespace &&
+			(item.Name == d.cluster.switchRelease || item.Name == d.cluster.backendRelease || item.Name == "mcm")
+		simulator := strings.HasPrefix(item.Namespace, "dfsp-") && strings.HasPrefix(item.Chart, "mojaloop-simulator-")
+		mcm := strings.HasPrefix(item.Chart, "connection-manager-")
+		if hub || simulator || mcm {
+			result = append(result, item)
+		}
+	}
+	writeJSON(w, http.StatusOK, struct {
+		Context        string    `json:"context"`
+		Namespace      string    `json:"namespace"`
+		HubVersion     string    `json:"hubVersion"`
+		AdapterVersion string    `json:"adapterVersion"`
+		Releases       []release `json:"releases"`
+	}{d.cluster.context, d.cluster.namespace, hubVersion, simulatorVersion, result})
+}
+
+func (d *dashboard) operation(w http.ResponseWriter, _ *http.Request) {
+	d.mu.Lock()
+	current := d.latest
+	d.mu.Unlock()
+	writeJSON(w, http.StatusOK, current)
+}
+
+func (d *dashboard) deploy(w http.ResponseWriter, r *http.Request) {
+	var req deploymentRequest
+	if !decodeRequest(w, r, &req) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid deployment request"})
+		return
+	}
+	if err := req.validate(); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	d.startOperation(w, req.Component, req.DFSP, "Starting deployment", func(ctx context.Context, progress func(string)) error {
+		return d.cluster.setup(ctx, req, progress)
+	})
+}
+
+func decodeRequest(w http.ResponseWriter, r *http.Request, target any) bool {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+	decoder.DisallowUnknownFields()
+	return decoder.Decode(target) == nil && errors.Is(decoder.Decode(new(any)), io.EOF)
+}
+
+func (d *dashboard) startOperation(w http.ResponseWriter, component, dfsp, message string, run func(context.Context, func(string)) error) {
+	d.mu.Lock()
+	if d.latest.State == "running" {
+		d.mu.Unlock()
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "an operation is already running"})
+		return
+	}
+	current := operation{Component: component, DFSP: dfsp, State: "running", Message: message}
+	current.appendLog(message)
+	d.latest = current
+	d.mu.Unlock()
+	timeout := 3*d.cluster.timeout + 2*time.Minute
+	if component == "setup" {
+		timeout = 2*d.cluster.timeout + 20*time.Minute
+	}
+	go d.run(timeout, run)
+	writeJSON(w, http.StatusAccepted, current)
+}
+
+func (d *dashboard) run(timeout time.Duration, run func(context.Context, func(string)) error) {
+	ctx, cancel := context.WithTimeout(d.context, timeout)
+	defer cancel()
+	ctx = context.WithValue(ctx, operationLoggerKey{}, func(line string) {
+		d.mu.Lock()
+		d.latest.appendLog(line)
+		d.mu.Unlock()
+	})
+	err := run(ctx, func(message string) {
+		d.mu.Lock()
+		d.latest.Message = message
+		d.latest.appendLog(message)
+		d.mu.Unlock()
+	})
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err != nil {
+		d.latest.State = "failed"
+		d.latest.Message = err.Error()
+		d.latest.appendLog("Failed: " + err.Error())
+		return
+	}
+	d.latest.State = "succeeded"
+	d.latest.appendLog("Completed successfully.")
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}

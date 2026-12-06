@@ -1,0 +1,103 @@
+package mojaloop
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"strings"
+	"syscall"
+	"time"
+)
+
+func Main() {
+	mode := flag.String("mode", "dashboard", "dashboard or mojaloop (single Helm deployment)")
+	listen := flag.String("listen", "127.0.0.1:9080", "loopback dashboard address")
+	namespace := flag.String("hub-namespace", "mojaloop", "namespace of the Hub and backend")
+	switchRelease := flag.String("switch-release", "switch", "Hub Helm release name")
+	backendRelease := flag.String("backend-release", "backend", "example backend Helm release name")
+	options := registerMojaloopFlags(flag.CommandLine)
+	flag.Parse()
+
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	var err error
+	switch *mode {
+	case "mojaloop":
+		err = options.deploy(ctx)
+	case "dashboard":
+		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"))
+	default:
+		err = fmt.Errorf("unknown mode %q", *mode)
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+
+func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password string) error {
+	host, _, err := net.SplitHostPort(listen)
+	if err != nil || !net.ParseIP(host).IsLoopback() {
+		return errors.New("-listen must be a loopback IP and port, such as 127.0.0.1:9080")
+	}
+	if len(password) < 16 {
+		return errors.New("set RASUL_PASSWORD to a password of at least 16 characters")
+	}
+	if !dnsLabel(namespace, 63) || !dnsLabel(switchRelease, 38) || !dnsLabel(backendRelease, 53) || switchRelease == backendRelease {
+		return errors.New("provide valid, distinct release names and a valid Hub namespace")
+	}
+	if o.timeout <= 0 || o.timeout > time.Hour {
+		return errors.New("provide a positive -helm-timeout of up to 1h")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	managedConfig := filepath.Join(home, ".kube", "rasul-k3s.yaml")
+	if o.kubeconfig == "" {
+		o.kubeconfig = managedConfig
+	}
+	kubeconfig, err := filepath.Abs(o.kubeconfig)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(o.kubeContext) == "" {
+		if kubeconfig != managedConfig && kubeconfig != k3sAdminConfig {
+			return errors.New("provide -kube-context for a custom kubeconfig")
+		}
+		o.kubeContext = "default"
+	}
+	target := cluster{
+		kubeconfig: kubeconfig, context: o.kubeContext, namespace: namespace,
+		switchRelease: switchRelease, backendRelease: backendRelease, timeout: o.timeout, run: runCommand,
+	}
+	dashboard := newDashboard(ctx, target, password)
+	dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)
+	defer dashboard.forwards.close()
+	server := &http.Server{
+		Addr: listen, Handler: dashboard.routes(),
+		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
+		WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second,
+	}
+	go func() {
+		<-ctx.Done()
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = server.Shutdown(shutdown)
+	}()
+	log.Printf("Rasul dashboard listening on http://%s", listen)
+	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func dnsLabel(value string, maxLength int) bool {
+	return len(value) <= maxLength && helmName.MatchString(value)
+}

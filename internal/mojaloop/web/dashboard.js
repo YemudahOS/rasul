@@ -1,0 +1,245 @@
+const form = document.querySelector("#adapter");
+const operation = document.querySelector("#operation");
+const operationLogs = document.querySelector("#operation-logs");
+const logOutput = document.querySelector("#log-output");
+const logLimit = document.querySelector("#log-limit");
+const message = document.querySelector("#inventory-message");
+const table = document.querySelector("#release-table");
+const rows = document.querySelector("#release-rows");
+const refresh = document.querySelector("#refresh");
+const hubButtons = [...document.querySelectorAll("[data-component]")];
+const dfspSelect = form.querySelector("#dfsp");
+const dfspHelp = form.querySelector("#dfsp-help");
+const adapterButton = form.querySelector("button");
+const adapterTable = document.querySelector("#adapter-table");
+const adapterRows = document.querySelector("#adapter-rows");
+const adapterMessage = document.querySelector("#adapter-message");
+const setupButton = document.querySelector("#setup");
+const setupHelp = document.querySelector("#setup-help");
+const backendNames = { simulator: "Simulator", real: "Real system", unknown: "Unclassified" };
+let polling = false;
+let submitting = false;
+let running = true;
+let participantsAvailable = false;
+let setupAvailable = false;
+
+async function request(path, options) {
+  const response = await fetch(path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || "Dashboard request failed");
+  return data;
+}
+
+function busy(active) {
+  running = active;
+  setupButton.disabled = active || !setupAvailable;
+  for (const button of hubButtons) button.disabled = active;
+  for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
+  updateAdapterForm();
+}
+
+async function loadSetup() {
+  try {
+    const data = await request("/api/setup");
+    setupAvailable = data.available;
+    setupHelp.textContent = setupAvailable ?
+      "Install K3s and Helm, prepare Kubernetes access, and deploy the Hub with the Testing Toolkit." : data.reason;
+  } catch (error) {
+    setupHelp.textContent = error.message;
+  }
+  setupButton.disabled = running || !setupAvailable;
+}
+
+function updateAdapterForm() {
+  dfspSelect.disabled = running || !participantsAvailable;
+  adapterButton.disabled = dfspSelect.disabled || !dfspSelect.value;
+}
+
+function showOperation(state, text) {
+  operation.hidden = !text;
+  operation.dataset.state = state;
+  operation.textContent = text;
+}
+
+function showLogs(text, truncated) {
+  operationLogs.hidden = !text;
+  logLimit.hidden = !truncated;
+  if (logOutput.textContent !== text) {
+    const atBottom = logOutput.scrollHeight - logOutput.clientHeight - logOutput.scrollTop < 24;
+    logOutput.textContent = text;
+    if (atBottom) logOutput.scrollTop = logOutput.scrollHeight;
+  }
+}
+
+async function loadReleases() {
+  try {
+    const data = await request("/api/deployments");
+    document.querySelector("#target").textContent = data.context + " / " + data.namespace;
+    document.querySelector("#hub-version").textContent = data.hubVersion;
+    document.querySelector("#adapter-version").textContent = data.adapterVersion;
+    rows.replaceChildren();
+    for (const release of data.releases) {
+      const row = rows.insertRow();
+      for (const field of ["name", "namespace", "chart", "status"]) {
+        const cell = row.insertCell();
+        cell.textContent = release[field];
+        if (field === "status") {
+          cell.className = "release-state";
+          cell.dataset.state = release.status;
+        }
+      }
+    }
+    table.hidden = data.releases.length === 0;
+    message.hidden = data.releases.length !== 0;
+    message.textContent = "No Mojaloop releases found on this cluster.";
+  } catch (error) {
+    document.querySelector("#target").textContent = "Kubernetes unavailable";
+    table.hidden = true;
+    message.hidden = false;
+    message.textContent = error.message;
+  }
+}
+
+async function loadDFSPs() {
+  const selected = dfspSelect.value;
+  let data;
+  try {
+    data = await request("/api/dfsps");
+  } catch (error) {
+    data = { participantError: error.message, adapterError: error.message };
+  }
+  const participants = data.participants || [];
+  const adapters = data.adapters || [];
+  participantsAvailable = !data.participantError && participants.length > 0;
+  const empty = data.participantError ? "DFSP IDs unavailable" :
+    participants.length ? "Select a DFSP ID" : "No DFSP IDs found";
+  dfspSelect.replaceChildren(new Option(empty, ""));
+  const backendsByDFSP = new Map();
+  for (const adapter of adapters) {
+    if (!backendsByDFSP.has(adapter.dfsp)) backendsByDFSP.set(adapter.dfsp, new Set());
+    backendsByDFSP.get(adapter.dfsp).add(backendNames[adapter.backend]);
+  }
+  for (const participant of participants) {
+    const details = [...(backendsByDFSP.get(participant.id) || [])];
+    if (!participant.active) details.push("Inactive");
+    if (!participant.deployable) details.push("Unsupported ID for deployment");
+    const label = details.length ? participant.id + " — " + details.join(", ") : participant.id;
+    const option = new Option(label, participant.id);
+    option.disabled = !participant.deployable;
+    dfspSelect.add(option);
+  }
+  if (participants.some(p => p.id === selected && p.deployable)) dfspSelect.value = selected;
+  dfspHelp.textContent = data.participantError || (participants.length ?
+    "Choose a participant from the Hub ledger." : "Onboard a DFSP in Connection Manager, then refresh.");
+  updateAdapterForm();
+
+  adapterRows.replaceChildren();
+  for (const adapter of adapters) {
+    const row = adapterRows.insertRow();
+    for (const value of [adapter.dfsp, backendNames[adapter.backend], adapter.namespace, adapter.name,
+      adapter.desired === 0 ? "Scaled down" : adapter.ready + "/" + adapter.desired + " ready"]) {
+      row.insertCell().textContent = value;
+    }
+    const actions = row.insertCell();
+    if (!adapter.removable) {
+      actions.textContent = "—";
+      continue;
+    }
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "danger small";
+    remove.textContent = "Remove";
+    remove.setAttribute("aria-label", "Remove adapter for " + adapter.dfsp);
+    remove.disabled = running;
+    remove.addEventListener("click", () => {
+      if (window.confirm("Remove the adapter, simulator, and Redis for " + adapter.dfsp +
+        " in " + adapter.namespace +
+        "? This deletes simulator runtime data and interrupts transfers through this adapter. " +
+        "Existing Hub callbacks will still point at it until you redeploy or update them.")) {
+        submitOperation("/api/dfsps/remove", { dfsp: adapter.dfsp });
+      }
+    });
+    actions.append(remove);
+  }
+  adapterTable.hidden = adapters.length === 0;
+  adapterMessage.hidden = adapters.length > 0 && !data.adapterError;
+  adapterMessage.textContent = data.adapterError || "No DFSP adapter workloads found in this cluster.";
+}
+
+async function loadInventory() {
+  refresh.disabled = true;
+  try {
+    await Promise.all([loadReleases(), loadDFSPs()]);
+  } finally {
+    refresh.disabled = false;
+  }
+}
+
+async function watchOperation(refreshWhenDone = true) {
+  if (polling) return;
+  polling = true;
+  let watchingDeployment = false;
+  try {
+    while (true) {
+      const job = await request("/api/operation");
+      showOperation(job.state, job.message);
+      showLogs(job.log || "", job.logTruncated);
+      busy(job.state === "running");
+      if (job.state !== "running") {
+        if (watchingDeployment || (refreshWhenDone && job.state)) await loadInventory();
+        break;
+      }
+      watchingDeployment = true;
+      await new Promise(resolve => setTimeout(resolve, 2000));
+    }
+  } catch (error) {
+    busy(false);
+    showOperation("failed", error.message);
+  } finally {
+    polling = false;
+  }
+}
+
+async function submitOperation(path, body) {
+  if (polling || submitting) return;
+  submitting = true;
+  busy(true);
+  try {
+    const job = await request(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+    showOperation(job.state, job.message);
+    showLogs(job.log || "", job.logTruncated);
+    await watchOperation();
+  } catch (error) {
+    busy(false);
+    showOperation("failed", error.message);
+  } finally {
+    submitting = false;
+  }
+}
+
+for (const button of hubButtons) {
+  button.addEventListener("click", () => submitOperation("/api/deployments", { component: button.dataset.component }));
+}
+setupButton.addEventListener("click", () => {
+  if (window.confirm("Set up Mojaloop on the Ubuntu server running Rasul? This may install and start K3s, install Helm, and deploy the example backend, Hub and Testing Toolkit.")) {
+    submitOperation("/api/setup", {});
+  }
+});
+form.addEventListener("submit", event => {
+  event.preventDefault();
+  const data = new FormData(form);
+  submitOperation("/api/deployments", { component: "simulator", dfsp: data.get("dfsp"), callbacks: data.has("callbacks") });
+});
+dfspSelect.addEventListener("change", updateAdapterForm);
+refresh.addEventListener("click", async () => {
+  if (submitting) return;
+  await Promise.all([loadInventory(), watchOperation(false)]);
+});
+busy(true);
+loadSetup();
+loadInventory();
+watchOperation(false);

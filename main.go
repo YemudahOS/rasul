@@ -1,5 +1,5 @@
 package main
 
-import "com.rasul/internal/platform"
+import "com.rasul/internal/mojaloop"
 
-func main() { platform.Main() }
+func main() { mojaloop.Main() }

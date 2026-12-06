@@ -1,0 +1,93 @@
+{
+  "name": "multi",
+  "test_cases": [
+    {
+      "id": 1,
+      "name": "payerfsp to mcmsmoketest — USD 1 sandbox transfer",
+      "meta": {
+        "info": "payerfsp to mcmsmoketest — USD 1 sandbox transfer"
+      },
+      "fileInfo": {
+        "path": "mcmsmoketest-transfer.json",
+        "labels": [
+          "sandbox"
+        ]
+      },
+      "requests": [
+        {
+          "id": 1,
+          "meta": {
+            "info": "Send a simulated USD transfer and accept the quote"
+          },
+          "description": "Send a simulated USD transfer and accept the quote",
+          "apiVersion": {
+            "minorVersion": 1,
+            "majorVersion": 0,
+            "type": "mojaloop_simulator"
+          },
+          "operationPath": "/scenarios",
+          "path": "/scenarios",
+          "method": "post",
+          "url": "http://switch-sim-payerfsp-backend.mojaloop.svc.cluster.local:3003",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "body": [
+            {
+              "name": "prepare",
+              "operation": "postTransfers",
+              "body": {
+                "from": {
+                  "idType": "MSISDN",
+                  "idValue": "17891239876"
+                },
+                "to": {
+                  "idType": "MSISDN",
+                  "idValue": "12025550148"
+                },
+                "amountType": "SEND",
+                "currency": "USD",
+                "amount": "1",
+                "transactionType": "TRANSFER",
+                "initiatorType": "CONSUMER",
+                "note": "Rasul Testing Toolkit sandbox transfer",
+                "homeTransactionId": "{$function.generic.generateUUID}"
+              }
+            },
+            {
+              "name": "commit",
+              "operation": "putTransfers",
+              "params": {
+                "transferId": "{{prepare.result.transferId}}"
+              },
+              "body": {
+                "acceptQuote": true
+              }
+            }
+          ],
+          "scriptingEngine": "javascript",
+          "tests": {
+            "assertions": [
+              {
+                "id": 1,
+                "description": "Simulator returned HTTP 200",
+                "exec": [
+                  "expect(response.status).to.equal(200)"
+                ]
+              },
+              {
+                "id": 2,
+                "description": "Transfer state is COMMITTED",
+                "exec": [
+                  "expect(response.body.commit.result.fulfil.body.transferState).to.equal('COMMITTED')"
+                ]
+              }
+            ]
+          },
+          "ignoreCallbacks": true,
+          "disabled": false
+        }
+      ]
+    }
+  ]
+}

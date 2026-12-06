@@ -1,53 +1,252 @@
-# Deploy Mojaloop with Rasul
+# Mojaloop sandbox on Ubuntu
 
-Rasul invokes Helm against an existing Kubernetes cluster using the
-[official Mojaloop charts](https://github.com/mojaloop/helm). Run the command
-from an operator workstation or CI runner with Helm on its PATH and access
-to the cluster. Build the Rasul binary with `go build -o bin/rasul .` or
-`go build -o bin/rasul.exe .` on Windows.
+This setup reproduces the K3s, Helm, and Mojaloop versions used on TEST-SERVER.
+Kubernetes 1.29 has reached end of life. Use this pinned combination for a
+private sandbox.
 
-## Prepare the target
+## Set up from the dashboard
 
-1. Choose a chart version compatible with your Kubernetes and Helm versions.
-   Check the [upstream deployment guide](https://docs.mojaloop.io/technical/technical/deployment-guide/)
-   for the release prerequisites and required ingress configuration.
-2. Prepare a kubeconfig and identify the exact target context. The Kubernetes
-   credentials need permission to manage the chart's resources and create the
-   target namespace if it is absent.
-3. Prepare the data services required by your chosen chart and values. For a
-   sandbox, you can deploy the upstream example backend first by running the
-   command below with `-mojaloop-component example-backend`, a separate release
-   name, the backend chart's own version, and its own values file. For a
-   production environment, provision and operate the data services separately
-   according to the [production infrastructure guide](https://docs.mojaloop.io/technical/technical/deployment-guide/Production_Infrastructure_Guide.html).
-4. Create a local YAML values file based on the exact chart version. Configure
-   the data service endpoints and credentials, ingress hosts, and storage
-   settings for that environment. Keep credential files out of version control.
+1. Install a compiled Rasul binary on the Ubuntu server. Build it locally on
+   Ubuntu, or cross-compile for Linux and copy it over. For example, on a Windows
+   workstation with Go and PowerShell, build for an x86-64 Ubuntu server with
+   the following commands.
 
-## Install or upgrade the switch
+   ```powershell
+   $env:GOOS = 'linux'
+   $env:GOARCH = 'amd64'
+   $env:CGO_ENABLED = '0'
+   go build -trimpath -o ./bin/rasul-linux-amd64 .
+   scp ./bin/rasul-linux-amd64 USER@SERVER:~/rasul-linux-amd64
+   ```
 
-Replace each example value for your environment. In PowerShell use
-`./bin/rasul.exe` and enter the command on a single line.
+2. On the server, install and start Rasul. Use a root shell for this example,
+   or start it as a user authorized to run the installation commands with
+   noninteractive sudo.
 
-```sh
-./bin/rasul -mode mojaloop -mojaloop-component core \
-  -kubeconfig /path/to/kubeconfig -kube-context sandbox \
+   ```bash
+   sudo install -m 755 "$HOME/rasul-linux-amd64" /usr/local/bin/rasul
+   sudo -i
+   read -rsp 'Dashboard password (at least 16 characters): ' RASUL_PASSWORD
+   echo
+   export RASUL_PASSWORD
+   rasul
+   ```
+
+3. From the workstation, open the [SSH tunnel](#open-and-close-browser-access)
+   and sign in at `http://127.0.0.1:9080/` as `operator`.
+4. Click **Set up Mojaloop** and confirm. Rasul reports its progress as it
+   installs K3s `v1.29.15+k3s1` and Helm `v3.17.4` where needed, prepares
+   the private kubeconfig, waits for ready nodes, and deploys backend and Hub
+   chart `16.0.0`. The Hub chart includes the Testing Toolkit. **Operation
+   logs** shows stage messages and installer output as it arrives. The latest
+   run's output stays visible until another run starts or Rasul restarts.
+5. Use **Browser access → Start** for the Testing Toolkit. Open Connection
+   Manager separately when it is installed, then onboard individual DFSPs.
+
+Rasul reuses an existing local K3s installation, installed Helm, and deployed
+matching releases. A conflicting kubeconfig or failed Helm release is reported
+for inspection. The default cluster access file is
+`$HOME/.kube/rasul-k3s.yaml` with context `default`. A root operator with an
+existing K3s installation can also use `rasul -kubeconfig /etc/rancher/k3s/k3s.yaml`.
+The numbered sections below provide the manual procedure.
+
+## 1. Install K3s and Helm
+
+Run these commands on the Ubuntu server. An existing cluster can skip the K3s
+installation.
+
+```bash
+sudo apt-get update
+sudo apt-get install -y curl ca-certificates
+
+curl -fsSL https://get.k3s.io -o /tmp/install-k3s.sh &&
+  INSTALL_K3S_VERSION='v1.29.15+k3s1' sh /tmp/install-k3s.sh
+sudo k3s kubectl wait --for=condition=Ready nodes --all --timeout=180s
+sudo k3s kubectl get nodes
+
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 \
+  -o /tmp/get-helm-3.sh
+bash /tmp/get-helm-3.sh --version v3.17.4
+helm version --short
+```
+
+## 2. Prepare Kubernetes access
+
+```bash
+install -d -m 700 "$HOME/.kube"
+sudo install -m 600 -o "$(id -u)" -g "$(id -g)" \
+  /etc/rancher/k3s/k3s.yaml "$HOME/.kube/rasul-k3s.yaml"
+
+export KUBECONFIG="$HOME/.kube/rasul-k3s.yaml"
+context="$(kubectl config current-context)"
+kubectl --context "$context" get nodes
+helm list --kube-context "$context" --all-namespaces
+```
+
+The K3s admin kubeconfig is privileged. Keep it private and run the dashboard on
+loopback. To use a distinct Kubernetes identity, grant it access to list Helm
+releases, create sandbox namespaces, install the charts, and manage DFSP signing
+secrets and network policies. For the DFSP inventory, grant list access to
+deployments and statefulsets across namespaces and get access to the Hub
+service proxy. The callback option also needs create access to that proxy.
+
+## 3. Build and open Rasul
+
+Use Go 1.24.5 or newer. This optional installation installs the Go version used
+in the original sandbox into a temporary build directory.
+
+```bash
+(
+  set -e
+  case "$(uname -m)" in
+    x86_64) go_arch=amd64 ;;
+    aarch64) go_arch=arm64 ;;
+    *) echo "Unsupported architecture: $(uname -m)"; exit 1 ;;
+  esac
+  go_dir="$(mktemp -d)"
+  curl -fsSL "https://go.dev/dl/go1.25.5.linux-${go_arch}.tar.gz" \
+    -o "$go_dir/go.tar.gz"
+  tar -xzf "$go_dir/go.tar.gz" -C "$go_dir"
+  CGO_ENABLED=0 "$go_dir/go/bin/go" build -trimpath -o ./bin/rasul .
+)
+sudo install -m 755 ./bin/rasul /usr/local/bin/rasul
+```
+
+Run the build from the Rasul checkout. Follow the [dashboard startup commands](README.md#start-the-dashboard)
+to start the process and open it from your browser.
+
+## 4. Deploy the Hub
+
+1. Click **Deploy backend** and wait for it to finish.
+2. Click **Deploy switch** and wait for it to finish.
+3. Check **Helm releases** for the deployed status.
+
+The dashboard uses the published `16.0.0` backend and switch charts. It uses
+legacy Bitnami repositories for the backend database and broker images, an
+available MongoDB client image for the switch init containers, and Traefik for
+the switch ingress classes. Kubernetes pulls the images on deployment.
+
+Rasul detects already deployed releases using the configured names, so you can
+point the dashboard at an existing sandbox without reapplying chart defaults.
+The defaults are namespace `mojaloop`, Hub release `switch`, and backend release
+`backend`. Use `-hub-namespace`, `-switch-release`, or `-backend-release` for a
+different layout. Inspect a failed or pending Helm release before repairing it.
+Use the CLI for intentional chart upgrades or operator-supplied values.
+
+### Open and close browser access
+
+In **Browser access**, click **Start** for **Hub and Testing Toolkit** or Connection
+Manager. Rasul runs the matching Kubernetes port-forward on the machine
+hosting the dashboard.
+
+| Dashboard control | Service | Server listener |
+| --- | --- | --- |
+| Hub and Testing Toolkit | `kube-system/svc/traefik` on port 80 | `127.0.0.1:8080` |
+| Connection Manager | `mcm-test/svc/mcm-operator` on port 8080 | `127.0.0.1:8181` |
+
+When Rasul runs on Ubuntu, open one SSH tunnel from the workstation that runs
+your browser. Replace an existing dashboard-only tunnel with this one if it
+already uses port 9080 on your workstation.
+
+```bash
+ssh -N -L 9080:127.0.0.1:9080 -L 8080:127.0.0.1:8080 -L 8181:127.0.0.1:8181 USER@SERVER
+```
+
+For Traefik to route requests through the tunnel, add this line to the
+workstation's hosts file.
+
+```text
+127.0.0.1 central-ledger.local testing-toolkit.local testing-toolkit-specapi.local
+```
+
+When the shared forward is running, the **Open Hub participants API** link
+opens `http://central-ledger.local:8080/participants` and displays the ledger's
+participant records as JSON. **Open Testing Toolkit** opens
+`http://testing-toolkit.local:8080/`. The separate Connection Manager UI,
+when installed, opens at `http://127.0.0.1:8181/`.
+
+**Stop** closes the selected port-forward started by Rasul. Installed
+workloads continue running. If a previous terminal command already owns the
+port, stop that command in its terminal before clicking **Start**. If the
+forwarded pod restarts, click **Start** again. A custom Kubernetes identity
+needs permission to read the Services and select Pods in those namespaces
+and create `pods/portforward`.
+
+## 5. Deploy a sandbox DFSP
+
+1. In your existing Connection Manager, create and onboard a DFSP. Use 2–30
+   lowercase letters or digits and a currency already configured on the Hub.
+2. Click **Refresh** in Rasul, select the DFSP ID, and click **Deploy adapter**.
+   The dropdown lists participants registered in the configured Hub ledger,
+   excluding the Hub's own account.
+3. Leave **Connect Hub callbacks** selected to register the 13 sandbox
+   callback URLs. Clear it to deploy before activating ledger accounts or to manage callbacks
+   separately. If a callback already points elsewhere, Rasul stops and
+   reports the conflict.
+
+**DFSP adapters** lists SDK Scheme Adapter workloads in the connected cluster,
+including the switch's built-in simulators and standalone DFSP releases. It
+shows the backend type, namespace, workload name, and adapter replica
+readiness. A replica can be ready before callbacks and transfers are verified.
+
+Click **Remove** on a Rasul-managed adapter and confirm the DFSP ID to
+uninstall its dedicated Helm release, including the simulator and Redis.
+Rasul leaves the namespace, signing key, and network policy available for
+redeployment. The Hub keeps its participant, accounts, and callback URLs.
+Transfers through a registered callback will fail until the adapter is
+redeployed or the callback is updated. Hub-bundled and externally managed
+adapters are removed through their owning deployment. For a custom
+Kubernetes identity, this action also needs list and get access to namespaces
+and the permissions Helm uses to uninstall the DFSP chart.
+
+Rasul recognizes the Mojaloop Simulator chart's default backend automatically.
+For an adapter connected to a wallet, bank, or other real DFSP system, set
+these labels on the adapter Deployment or StatefulSet in its deployment
+manifests. The DFSP label is needed when the ID cannot be read from a literal
+`DFSP_ID` environment value.
+
+```yaml
+metadata:
+  labels:
+    rasul.mojaloop.io/backend: real
+    rasul.mojaloop.io/dfsp: examplefsp
+```
+
+An SDK Scheme Adapter with an identifiable DFSP and an unknown backend type
+appears as **Unclassified**. Rasul deploys sandbox adapters from the dashboard
+and shows real-system adapters already deployed in the connected cluster.
+
+Rasul installs the `15.2.0` Mojaloop Simulator chart into a dedicated
+`dfsp-<id>` namespace, including the SDK Scheme Adapter, simulator backend,
+Redis, and a distinct signing key. The simulator uses the in-cluster Hub
+services and has no public ingress. An existing namespace must belong to
+Rasul before the dashboard manages it. The previously manual `dfsp-smoke`
+test release remains in its own namespace.
+
+For an end-to-end test, register a sandbox party in the simulator and map the
+party to the DFSP in Account Lookup. A sending DFSP also needs sandbox liquidity
+and a net debit cap. The included
+[`mcmsmoketest` test collection](ttk-smoke/mcmsmoketest-transfer.json) targets
+the sample participant and test number already configured on TEST-SERVER.
+Update both party identifiers and the payer simulator URL to test a different
+configuration in the Testing Toolkit. The dashboard deploys sandbox adapters.
+Connection Manager, certificates for live DFSPs, and party provisioning are
+separate.
+
+## CLI deployments
+
+The existing single-chart command remains available for operator-controlled
+values files and upgrades. Component values are `core`, `example-backend`,
+and `simulator`.
+
+```bash
+rasul -mode mojaloop -mojaloop-component core \
+  -kubeconfig "$KUBECONFIG" -kube-context "$context" \
   -namespace mojaloop -helm-release switch \
-  -chart-version YOUR_CHART_VERSION -helm-values /path/to/switch-values.yaml \
+  -chart-version 16.0.0 -helm-values /path/to/switch-values.yaml \
   -helm-timeout 15m
 ```
 
-Rasul runs Helm upgrade with install enabled, creates the namespace if
-needed, and waits for chart resources and jobs. Run the command again with
-the same release name and namespace to upgrade the release. Review Helm's
-output and Kubernetes job status after a failed upgrade, especially when
-jobs run database migrations.
-
-Use `helm status` with the same kubeconfig, context, namespace, and release
-to inspect the release. Then verify ingress and run the upstream Mojaloop
-Testing Toolkit checks for discovery, quoting, and transfers. Helm readiness
-alone does not establish that a transfer completes.
-
-This integration runs from the Rasul CLI. Kubernetes handles scheduling,
-ingress, and release state. The packaged Rasul dashboard container is built
-for Swarm control and does not bundle Helm.
+[Official Mojaloop charts](https://github.com/mojaloop/helm) ·
+[K3s quick start](https://docs.k3s.io/quick-start) ·
+[Helm Kubernetes version compatibility](https://helm.sh/docs/v3/topics/version_skew/)
