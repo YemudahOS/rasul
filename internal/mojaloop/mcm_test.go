@@ -1,0 +1,58 @@
+package mojaloop
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func TestPrivateMCMService(t *testing.T) {
+	source := []byte("spec:\n  type: \"NodePort\"\n  ports:\n      nodePort: {{ .ports.nodePort }}\n      targetPort: 8080\n")
+	want := "spec:\n  type: ClusterIP\n  ports:\n      targetPort: 8080\n"
+	got, err := privateMCMService(source)
+	if err != nil || string(got) != want {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if _, err := privateMCMService([]byte(want)); err == nil {
+		t.Fatal("accepted an unexpected chart template")
+	}
+}
+
+func TestBrowserServicesAndMCMInstallState(t *testing.T) {
+	const password = "sandbox-operator-password"
+	c := cluster{namespace: "mojaloop", switchRelease: "switch"}
+	c.run = func(_ context.Context, _ []byte, program string, args ...string) ([]byte, error) {
+		if program != "kubectl" {
+			return nil, fmt.Errorf("unexpected command %s", program)
+		}
+		if slices.Contains(args, "switch-ml-testing-toolkit-frontend") && slices.Contains(args, "switch-ml-testing-toolkit-backend") {
+			return []byte("service/switch-ml-testing-toolkit-frontend\nservice/switch-ml-testing-toolkit-backend\n"), nil
+		}
+		if slices.Contains(args, mcmLegacySvc) && slices.Contains(args, mcmNamespace) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("unexpected service lookup %v", args)
+	}
+	d := newDashboard(context.Background(), c, password)
+	handler := d.routes()
+	base := "http://localhost:9080"
+	r := httptest.NewRequest(http.MethodGet, base+"/api/browser-services", nil)
+	r.SetBasicAuth("operator", password)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"toolkit":"installed","mcm":"missing"`) {
+		t.Fatalf("unexpected status response: %d %s", w.Code, w.Body)
+	}
+	r = httptest.NewRequest(http.MethodPost, base+"/api/mcm/install", strings.NewReader("{}"))
+	r.SetBasicAuth("operator", password)
+	r.Header.Set("Origin", base)
+	w = httptest.NewRecorder()
+	handler.ServeHTTP(w, r)
+	if w.Code != http.StatusConflict {
+		t.Fatalf("install request without configured values returned %d", w.Code)
+	}
+}

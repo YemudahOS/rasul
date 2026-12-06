@@ -11,10 +11,58 @@ func (d *dashboard) browserAccess(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
 		Proxied    bool   `json:"proxied"`
 		ToolkitURL string `json:"toolkitURL,omitempty"`
+		MCMURL     string `json:"mcmURL,omitempty"`
+		MCMInstall bool   `json:"mcmInstall"`
 	}{
 		Proxied:    strings.HasPrefix(d.requestOrigin(r), "https://"),
 		ToolkitURL: d.toolkitURL,
+		MCMURL:     d.mcmURL,
+		MCMInstall: d.mcmValues != "",
 	})
+}
+
+func (d *dashboard) browserServices(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
+	defer cancel()
+	type status struct {
+		Toolkit string `json:"toolkit"`
+		MCM     string `json:"mcm"`
+	}
+	result := status{Toolkit: "unknown", MCM: "unknown"}
+	frontend := d.cluster.switchRelease + "-ml-testing-toolkit-frontend"
+	backend := d.cluster.switchRelease + "-ml-testing-toolkit-backend"
+	if services, err := d.cluster.serviceNames(ctx, d.cluster.namespace, frontend, backend); err == nil {
+		result.Toolkit = "missing"
+		if services[frontend] && services[backend] {
+			result.Toolkit = "installed"
+		}
+	}
+	if services, err := d.cluster.serviceNames(ctx, mcmNamespace, mcmLegacySvc, mcmFullName+"-api", mcmFullName+"-ui"); err == nil {
+		result.MCM = "missing"
+		if services[mcmLegacySvc] {
+			result.MCM = "legacy"
+		} else if services[mcmFullName+"-api"] && services[mcmFullName+"-ui"] {
+			result.MCM = "installed"
+		} else if len(services) != 0 {
+			result.MCM = "incomplete"
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (c cluster) serviceNames(ctx context.Context, namespace string, names ...string) (map[string]bool, error) {
+	args := []string{"--namespace", namespace, "get", "service", "--ignore-not-found", "-o", "name"}
+	out, err := c.kubectl(ctx, nil, append(args, names...)...)
+	if err != nil {
+		return nil, err
+	}
+	services := make(map[string]bool)
+	for _, line := range strings.Fields(string(out)) {
+		if name, ok := strings.CutPrefix(line, "service/"); ok {
+			services[name] = true
+		}
+	}
+	return services, nil
 }
 
 func (d *dashboard) hubParticipants(w http.ResponseWriter, r *http.Request) {

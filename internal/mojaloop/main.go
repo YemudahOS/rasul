@@ -21,6 +21,8 @@ func Main() {
 	listen := flag.String("listen", "127.0.0.1:9080", "loopback dashboard address")
 	publicURL := flag.String("public-url", "", "HTTPS dashboard URL served by a local reverse proxy")
 	toolkitURL := flag.String("toolkit-url", "", "HTTPS Testing Toolkit URL served by a separate protected route")
+	mcmURL := flag.String("mcm-url", "", "HTTPS Connection Manager URL served by a separate protected route")
+	mcmValues := flag.String("mcm-values", "", "server-local Helm values for installing Connection Manager")
 	namespace := flag.String("hub-namespace", "mojaloop", "namespace of the Hub and backend")
 	switchRelease := flag.String("switch-release", "switch", "Hub Helm release name")
 	backendRelease := flag.String("backend-release", "backend", "example backend Helm release name")
@@ -34,7 +36,7 @@ func Main() {
 	case "mojaloop":
 		err = options.deploy(ctx)
 	case "dashboard":
-		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"), *publicURL, *toolkitURL)
+		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"), *publicURL, *toolkitURL, *mcmURL, *mcmValues)
 	default:
 		err = fmt.Errorf("unknown mode %q", *mode)
 	}
@@ -43,7 +45,7 @@ func Main() {
 	}
 }
 
-func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password, publicURL, toolkitURL string) error {
+func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password, publicURL, toolkitURL, mcmURL, mcmValues string) error {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil || !net.ParseIP(host).IsLoopback() {
 		return errors.New("-listen must be a loopback IP and port, such as 127.0.0.1:9080")
@@ -61,6 +63,16 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	}
 	if toolkit.host != "" && toolkit.host == proxy.host {
 		return errors.New("-toolkit-url must use a separate HTTPS origin from the Rasul dashboard")
+	}
+	mcm, err := parsePublicOrigin(mcmURL)
+	if err != nil || (mcm.host != "" && (mcm.host == proxy.host || mcm.host == toolkit.host)) {
+		return errors.New("-mcm-url must use a separate HTTPS origin, such as https://mcm.example.com")
+	}
+	if mcmValues != "" {
+		mcmValues, err = localMojaloopFile("mcm-values", mcmValues)
+		if err != nil {
+			return err
+		}
 	}
 	if !dnsLabel(namespace, 63) || !dnsLabel(switchRelease, 38) || !dnsLabel(backendRelease, 53) || switchRelease == backendRelease {
 		return errors.New("provide valid, distinct release names and a valid Hub namespace")
@@ -93,6 +105,8 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	dashboard := newDashboard(ctx, target, password)
 	dashboard.publicOrigin = proxy
 	dashboard.toolkitURL = toolkit.url
+	dashboard.mcmURL = mcm.url
+	dashboard.mcmValues = mcmValues
 	dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)
 	defer dashboard.forwards.close()
 	server := &http.Server{

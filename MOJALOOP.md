@@ -184,8 +184,33 @@ ml-testing-toolkit:
 ```
 
 Start Rasul with `-toolkit-url https://toolkit.example.com` alongside its
-existing `-public-url` so it shows the remote link. The Connection Manager
-forward requires a separately installed `mcm-test/svc/mcm-operator` service.
+existing `-public-url` so it shows the remote link. The dashboard distinguishes
+missing Toolkit services from installed services awaiting an HTTPS route.
+
+### Install Connection Manager
+
+Prepare a server-side Helm values file for the official Connection Manager
+chart `17.2.0`. Configure its database and credentials, operator authentication,
+and PKI settings for your environment. If using HTTPS, set `api.url`,
+`api.clientUrl`, and the ingress hostname to match the operator URL.
+
+```bash
+rasul -public-url https://rasul.example.com \
+  -toolkit-url https://toolkit.example.com \
+  -mcm-values /path/to/mcm-values.yaml \
+  -mcm-url https://mcm.example.com
+```
+
+Click **Browser access → Install Connection Manager**. Rasul installs the
+pinned chart as release `mcm` in `mcm-test`, using ClusterIP for the API and UI
+services. It waits for the migration and workloads and shows progress in
+**Operation logs**. The Hub release is separate from this installation.
+
+For an HTTPS link, configure a protected route to the chart's ingress. With
+Traefik, the MCM route can use the same server port `8080` as the Toolkit if
+its HTTP Host Header matches the MCM ingress host. Rasul's `-mcm-url` setting
+adds the link. The legacy **Start** control for port `8181` remains available
+for deployments with a `mcm-test/svc/mcm-operator` service.
 
 **Stop** closes the selected port-forward started by Rasul. Installed
 workloads continue running. If a previous terminal command already owns the

@@ -160,6 +160,10 @@ func (b ubuntuSetup) download(ctx context.Context, url, destination, wantSHA str
 		"--connect-timeout", "10", "--max-time", "180", "--max-filesize", "67108864", "--output", destination, url); err != nil {
 		return err
 	}
+	return verifyDownload(destination, wantSHA)
+}
+
+func verifyDownload(destination, wantSHA string) error {
 	file, err := os.Open(destination)
 	if err != nil {
 		return err

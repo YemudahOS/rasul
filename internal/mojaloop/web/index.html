@@ -73,6 +73,7 @@
             <a href="http://testing-toolkit.local:8080/" data-forward-link="toolkit" target="_blank" rel="noopener" hidden>Open Testing Toolkit ↗</a>
           </div>
           <p class="hint">Traefik · Port 8080</p>
+          <p class="hint" id="toolkit-status" role="status"></p>
           <p class="forward-error" hidden></p>
         </div>
         <div class="forward-controls">
@@ -85,11 +86,12 @@
         <div>
           <h3>Connection Manager</h3>
           <a href="http://127.0.0.1:8181/" data-forward-link="mcm" target="_blank" rel="noopener" hidden>Open Connection Manager ↗</a>
-          <p class="hint">MCM operator · Port 8181</p>
+          <p class="hint" id="mcm-install-help" role="status"></p>
           <p class="forward-error" hidden></p>
         </div>
         <div class="forward-controls">
           <span class="forward-state" role="status">Checking…</span>
+          <button class="secondary small" id="install-mcm" type="button" aria-describedby="mcm-install-help" disabled>Install Connection Manager</button>
           <button class="secondary small" type="button" data-action="start" aria-label="Start Connection Manager access" disabled>Start</button>
           <button class="secondary small" type="button" data-action="stop" aria-label="Stop Connection Manager access" disabled>Stop</button>
         </div>

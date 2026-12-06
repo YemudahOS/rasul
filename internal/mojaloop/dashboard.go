@@ -34,6 +34,8 @@ type dashboard struct {
 	forwards         *forwardManager
 	publicOrigin     publicOrigin
 	toolkitURL       string
+	mcmURL           string
+	mcmValues        string
 	bootstrap        *ubuntuSetup
 	setupUnavailable string
 	mu               sync.Mutex
@@ -57,6 +59,8 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
 	mux.HandleFunc("GET /api/browser-access", d.browserAccess)
 	mux.HandleFunc("GET /api/hub/participants", d.hubParticipants)
+	mux.HandleFunc("GET /api/browser-services", d.browserServices)
+	mux.HandleFunc("POST /api/mcm/install", d.installMCM)
 	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/setup", d.setupStatus)
 	mux.HandleFunc("POST /api/setup", d.setupServer)
@@ -98,6 +102,7 @@ func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	result := []release{}
+	backendDeployed, switchDeployed := d.cluster.hubDeploymentState(releases)
 	for _, item := range releases {
 		hub := item.Namespace == d.cluster.namespace &&
 			(item.Name == d.cluster.switchRelease || item.Name == d.cluster.backendRelease || item.Name == "mcm")
@@ -108,12 +113,29 @@ func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, struct {
-		Context        string    `json:"context"`
-		Namespace      string    `json:"namespace"`
-		HubVersion     string    `json:"hubVersion"`
-		AdapterVersion string    `json:"adapterVersion"`
-		Releases       []release `json:"releases"`
-	}{d.cluster.context, d.cluster.namespace, hubVersion, simulatorVersion, result})
+		Context         string    `json:"context"`
+		Namespace       string    `json:"namespace"`
+		HubVersion      string    `json:"hubVersion"`
+		AdapterVersion  string    `json:"adapterVersion"`
+		BackendDeployed bool      `json:"backendDeployed"`
+		SwitchDeployed  bool      `json:"switchDeployed"`
+		Releases        []release `json:"releases"`
+	}{d.cluster.context, d.cluster.namespace, hubVersion, simulatorVersion, backendDeployed, switchDeployed, result})
+}
+
+func (c cluster) hubDeploymentState(releases []release) (backend, hub bool) {
+	for _, item := range releases {
+		if item.Namespace != c.namespace || item.Status != "deployed" {
+			continue
+		}
+		switch item.Name {
+		case c.backendRelease:
+			backend = backend || item.isChart("example-mojaloop-backend")
+		case c.switchRelease:
+			hub = hub || item.isChart("mojaloop")
+		}
+	}
+	return backend, hub
 }
 
 func (d *dashboard) operation(w http.ResponseWriter, _ *http.Request) {

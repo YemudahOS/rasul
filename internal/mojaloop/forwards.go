@@ -16,7 +16,7 @@ type forwardTarget struct {
 
 var forwardTargets = []forwardTarget{
 	{"toolkit", "kube-system", "traefik", "8080:80"},
-	{"mcm", "mcm-test", "mcm-operator", "8181:8080"},
+	{"mcm", mcmNamespace, mcmLegacySvc, "8181:8080"},
 }
 
 type forwardStatus struct {

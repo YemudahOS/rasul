@@ -16,12 +16,18 @@ const adapterRows = document.querySelector("#adapter-rows");
 const adapterMessage = document.querySelector("#adapter-message");
 const setupButton = document.querySelector("#setup");
 const setupHelp = document.querySelector("#setup-help");
+const installMCMButton = document.querySelector("#install-mcm");
 const backendNames = { simulator: "Simulator", real: "Real system", unknown: "Unclassified" };
 let polling = false;
 let submitting = false;
 let running = true;
 let participantsAvailable = false;
 let setupAvailable = false;
+let setupReason = "Checking whether server setup is available…";
+let releaseCheckComplete = false;
+let backendDeployed = false;
+let switchDeployed = false;
+let mcmInstallAvailable = false;
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -32,22 +38,42 @@ async function request(path, options) {
 
 function busy(active) {
   running = active;
-  setupButton.disabled = active || !setupAvailable;
-  for (const button of hubButtons) button.disabled = active;
+  updateHubButtons();
+  installMCMButton.disabled = active || !mcmInstallAvailable;
   for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
   updateAdapterForm();
+}
+
+function updateHubButtons() {
+  const complete = backendDeployed && switchDeployed;
+  const disabled = running || !releaseCheckComplete;
+  setupButton.disabled = disabled || complete || !setupAvailable;
+  setupButton.textContent = complete ? "Mojaloop already set up" : "Set up Mojaloop";
+  setupHelp.textContent = complete ? "The example backend and Hub switch are deployed." : setupReason;
+  for (const button of hubButtons) {
+    const backend = button.dataset.component === "example-backend";
+    const deployed = backend ? backendDeployed : switchDeployed;
+    button.disabled = disabled || deployed;
+    button.textContent = backend ? (deployed ? "Backend deployed" : "Deploy backend") :
+      (deployed ? "Switch deployed" : "Deploy switch");
+  }
+}
+
+function allowMCMInstall(available) {
+  mcmInstallAvailable = available;
+  installMCMButton.disabled = running || !available;
 }
 
 async function loadSetup() {
   try {
     const data = await request("/api/setup");
     setupAvailable = data.available;
-    setupHelp.textContent = setupAvailable ?
+    setupReason = setupAvailable ?
       "Install K3s and Helm, prepare Kubernetes access, and deploy the Hub with the Testing Toolkit." : data.reason;
   } catch (error) {
-    setupHelp.textContent = error.message;
+    setupReason = error.message;
   }
-  setupButton.disabled = running || !setupAvailable;
+  updateHubButtons();
 }
 
 function updateAdapterForm() {
@@ -74,6 +100,8 @@ function showLogs(text, truncated) {
 async function loadReleases() {
   try {
     const data = await request("/api/deployments");
+    backendDeployed = data.backendDeployed;
+    switchDeployed = data.switchDeployed;
     document.querySelector("#target").textContent = data.context + " / " + data.namespace;
     document.querySelector("#hub-version").textContent = data.hubVersion;
     document.querySelector("#adapter-version").textContent = data.adapterVersion;
@@ -97,6 +125,9 @@ async function loadReleases() {
     table.hidden = true;
     message.hidden = false;
     message.textContent = error.message;
+  } finally {
+    releaseCheckComplete = true;
+    updateHubButtons();
   }
 }
 
@@ -172,6 +203,7 @@ async function loadInventory() {
     await Promise.all([loadReleases(), loadDFSPs()]);
   } finally {
     refresh.disabled = false;
+    window.dispatchEvent(new Event("rasul:inventory"));
   }
 }
 
@@ -184,11 +216,12 @@ async function watchOperation(refreshWhenDone = true) {
       const job = await request("/api/operation");
       showOperation(job.state, job.message);
       showLogs(job.log || "", job.logTruncated);
-      busy(job.state === "running");
       if (job.state !== "running") {
         if (watchingDeployment || (refreshWhenDone && job.state)) await loadInventory();
+        busy(false);
         break;
       }
+      busy(true);
       watchingDeployment = true;
       await new Promise(resolve => setTimeout(resolve, 2000));
     }
@@ -227,6 +260,11 @@ for (const button of hubButtons) {
 setupButton.addEventListener("click", () => {
   if (window.confirm("Set up Mojaloop on the Ubuntu server running Rasul? This may install and start K3s, install Helm, and deploy the example backend, Hub and Testing Toolkit.")) {
     submitOperation("/api/setup", {});
+  }
+});
+installMCMButton.addEventListener("click", () => {
+  if (window.confirm("Install Connection Manager in mcm-test using the Helm values configured on this server?")) {
+    submitOperation("/api/mcm/install", {});
   }
 });
 form.addEventListener("submit", event => {

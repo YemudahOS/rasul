@@ -4,23 +4,70 @@ const forwardPending = new Set();
 const forwardStates = { stopped: "Stopped", starting: "Starting…", running: "Running", stopping: "Stopping…", failed: "Failed" };
 let forwardPollVersion = 0;
 let browserAccess;
+let browserServices;
+let serviceCheckDue = 0;
+window.addEventListener("rasul:inventory", () => { serviceCheckDue = 0; });
 
 function showForward(panel, state, error) {
   const busy = forwardPending.has(panel.dataset.forward);
+  const isMCM = panel.dataset.forward === "mcm";
   const message = panel.querySelector(".forward-error");
-  const missingMCM = panel.dataset.forward === "mcm" && state === "failed" &&
-    error?.includes('namespaces "mcm-test" not found');
-  panel.querySelector(".forward-state").textContent = missingMCM ? "Not installed" : forwardStates[state] || "Unavailable";
-  panel.querySelector("[data-action=start]").disabled = busy || !["stopped", "failed"].includes(state);
-  panel.querySelector("[data-action=stop]").disabled = busy || !["starting", "running"].includes(state);
+  const mcm = browserServices?.mcm;
+  const missingMCM = isMCM && mcm === "missing";
+  const installedMCM = isMCM && mcm === "installed";
+  const start = panel.querySelector("[data-action=start]");
+  const stop = panel.querySelector("[data-action=stop]");
+  panel.querySelector(".forward-state").textContent = missingMCM ? "Not installed" :
+    installedMCM ? "Installed" : forwardStates[state] || "Unavailable";
+  start.hidden = installedMCM;
+  stop.hidden = installedMCM;
+  start.disabled = busy || missingMCM || !["stopped", "failed"].includes(state);
+  stop.disabled = busy || !["starting", "running"].includes(state);
   for (const link of panel.querySelectorAll("[data-forward-link]")) {
-    const available = browserAccess && (!browserAccess.proxied || (
-      link.dataset.forwardLink === "toolkit" && browserAccess.toolkitURL
-    ));
-    link.hidden = state !== "running" || !available;
+    if (isMCM) {
+      link.hidden = !((installedMCM || mcm === "legacy") && browserAccess?.mcmURL) &&
+        !(mcm === "legacy" && !browserAccess?.proxied && state === "running");
+    } else {
+      const available = browserAccess && (!browserAccess.proxied || browserAccess.toolkitURL);
+      link.hidden = state !== "running" || !available || browserServices?.toolkit === "missing";
+    }
   }
-  message.hidden = !error;
-  message.textContent = missingMCM ? "Install Connection Manager before starting browser access." : error || "";
+  message.hidden = !error || missingMCM || installedMCM;
+  message.textContent = message.hidden ? "" : error;
+}
+
+function showBrowserServices() {
+  const toolkitHelp = document.querySelector("#toolkit-status");
+  const mcmHelp = document.querySelector("#mcm-install-help");
+  if (browserServices.toolkit === "missing") {
+    toolkitHelp.textContent = "Toolkit services are missing from the configured Hub namespace.";
+  } else if (browserServices.toolkit === "installed") {
+    toolkitHelp.textContent = browserAccess.proxied && !browserAccess.toolkitURL ?
+      "Toolkit services found. Configure its HTTPS route and -toolkit-url to open it here." : "Toolkit services found.";
+  } else {
+    toolkitHelp.textContent = "Toolkit services could not be checked.";
+  }
+  const mcm = browserServices.mcm;
+  document.querySelector("#install-mcm").hidden = mcm === "installed" || mcm === "legacy";
+  allowMCMInstall(mcm === "missing" && browserAccess.mcmInstall);
+  switch (mcm) {
+    case "missing":
+      mcmHelp.textContent = browserAccess.mcmInstall ? "Ready to install using the server's Helm values." :
+        "Start Rasul with -mcm-values to enable installation.";
+      break;
+    case "installed":
+      mcmHelp.textContent = browserAccess.mcmURL ? "Use the shared Traefik forward if the HTTPS route points to port 8080." :
+        "Set -mcm-url to link to the configured Connection Manager HTTPS route.";
+      break;
+    case "legacy":
+      mcmHelp.textContent = "MCM operator · Port 8181";
+      break;
+    case "incomplete":
+      mcmHelp.textContent = "Only part of the Connection Manager service is present. Inspect its release in mcm-test.";
+      break;
+    default:
+      mcmHelp.textContent = "Connection Manager services could not be checked.";
+  }
 }
 
 async function refreshForwards() {
@@ -31,11 +78,19 @@ async function refreshForwards() {
       if (browserAccess.toolkitURL) {
         document.querySelector("[data-forward-link=toolkit]").href = browserAccess.toolkitURL;
       }
+      if (browserAccess.mcmURL) {
+        document.querySelector("[data-forward-link=mcm]").href = browserAccess.mcmURL;
+      }
       if (browserAccess.proxied) {
         document.querySelector("#browser-access-help").textContent = browserAccess.toolkitURL ?
           "The Testing Toolkit opens through its configured HTTPS route. View Hub participants directly in Rasul." :
           "View Hub participants directly in Rasul. Configure a Testing Toolkit HTTPS route and -toolkit-url to open it remotely.";
       }
+    }
+    if (Date.now() >= serviceCheckDue) {
+      browserServices = await request("/api/browser-services");
+      serviceCheckDue = Date.now() + 15000;
+      showBrowserServices();
     }
     const states = await request("/api/forwards");
     if (version !== forwardPollVersion) return;
