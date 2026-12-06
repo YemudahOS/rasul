@@ -1,0 +1,14 @@
+.mojaloop-plan {
+  padding: 1rem 1.5rem;
+  border-top: 1px solid #edf0e7;
+}
+
+.mojaloop-plan summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.mojaloop-plan ul {
+  margin: 0.75rem 0;
+  overflow-wrap: anywhere;
+}

@@ -24,6 +24,7 @@ type API struct {
 	Dashboard           *Dashboard
 	mu                  sync.Mutex
 	deployMu            sync.Mutex
+	mojaloopDeploy      sandboxDeployment
 }
 
 func auth(r *http.Request, token string) bool {
@@ -63,6 +64,9 @@ func (a *API) Handler() http.Handler {
 	a.workerRoutes(m)
 	a.monitoringRoutes(m)
 	a.securityRoutes(m)
+	m.HandleFunc("GET /api/v1/mojaloop/{view}", a.mojaloopView)
+	m.HandleFunc("GET /api/v1/mojaloop/deploy", a.mojaloopDeployment)
+	m.HandleFunc("POST /api/v1/mojaloop/deploy", a.startMojaloopDeployment)
 	a.applicationRoutes(m)
 	m.HandleFunc("POST /api/v1/applications/{app}/deploy", a.manualDeploy)
 	m.HandleFunc("DELETE /api/v1/services/{service}", a.removeService)

@@ -1,0 +1,58 @@
+# Full development sandbox with internal-only service routing.
+account-lookup-service:
+  account-lookup-service-admin:
+    ingress:
+      enabled: false
+  account-lookup-service:
+    ingress:
+      enabled: false
+centralledger:
+  centralledger-handler-admin-transfer:
+    ingress:
+      enabled: false
+  centralledger-handler-timeout:
+    ingress:
+      enabled: false
+  centralledger-handler-transfer-fulfil:
+    ingress:
+      enabled: false
+  centralledger-handler-transfer-get:
+    ingress:
+      enabled: false
+  centralledger-handler-transfer-position-batch:
+    ingress:
+      enabled: false
+  centralledger-handler-transfer-position:
+    ingress:
+      enabled: false
+  centralledger-handler-transfer-prepare:
+    ingress:
+      enabled: false
+  centralledger-service:
+    ingress:
+      enabled: false
+centralsettlement:
+  centralsettlement-service:
+    ingress:
+      enabled: false
+ml-api-adapter:
+  ml-api-adapter-service:
+    ingress:
+      enabled: false
+ml-testing-toolkit:
+  ml-testing-toolkit-backend:
+    ingress:
+      enabled: false
+  ml-testing-toolkit-frontend:
+    ingress:
+      enabled: false
+quoting-service:
+  quoting-service:
+    ingress:
+      enabled: false
+simulator:
+  ingress:
+    enabled: false
+transaction-requests-service:
+  ingress:
+    enabled: false

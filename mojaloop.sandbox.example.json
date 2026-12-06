@@ -1,0 +1,6 @@
+{
+  "context": "docker-desktop",
+  "namespace": "mojaloop",
+  "backendValues": "mojaloop.sandbox.backend.values.yaml",
+  "coreValues": "mojaloop.sandbox.core.values.yaml"
+}

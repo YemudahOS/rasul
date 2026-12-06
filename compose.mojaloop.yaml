@@ -1,0 +1,16 @@
+services:
+  rasul:
+    environment:
+      RASUL_MOJALOOP_PROFILE: /opt/rasul-mojaloop/profile/mojaloop.sandbox.example.json
+      RASUL_MOJALOOP_DEPLOY_URL: ${RASUL_MOJALOOP_DEPLOY_URL:-http://127.0.0.1:9081/}
+      RASUL_MOJALOOP_CHART_DIR: /opt/rasul-mojaloop/charts
+      RASUL_HELM_BINARY: /opt/rasul-mojaloop/bin/helm
+      KUBECONFIG: /opt/rasul-mojaloop/credentials/kubeconfig.json
+      PATH: /opt/rasul-mojaloop/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+    volumes:
+      - ./state/mojaloop-dashboard/bin:/opt/rasul-mojaloop/bin:ro
+      - ./state/mojaloop-dashboard/charts:/opt/rasul-mojaloop/charts:ro
+      - ./state/mojaloop-dashboard/credentials:/opt/rasul-mojaloop/credentials:ro
+      - ./mojaloop.sandbox.example.json:/opt/rasul-mojaloop/profile/mojaloop.sandbox.example.json:ro
+      - ./mojaloop.sandbox.backend.values.yaml:/opt/rasul-mojaloop/profile/mojaloop.sandbox.backend.values.yaml:ro
+      - ./mojaloop.sandbox.core.values.yaml:/opt/rasul-mojaloop/profile/mojaloop.sandbox.core.values.yaml:ro

@@ -1,0 +1,19 @@
+# Single-node development dependencies for the full simulator and test suite.
+kafka:
+  controller:
+    persistence:
+      enabled: true
+      size: 5Gi
+mysql:
+  primary:
+    persistence:
+      enabled: true
+      size: 5Gi
+cl-mongodb:
+  persistence:
+    enabled: true
+    size: 5Gi
+ttk-mongodb:
+  persistence:
+    enabled: true
+    size: 5Gi

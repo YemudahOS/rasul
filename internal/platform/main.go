@@ -15,6 +15,14 @@ import (
 )
 
 func Main() {
+	if len(os.Args) > 1 && os.Args[1] == "mojaloop" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := runMojaloop(ctx, os.Args[2:], os.Stdout); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	agentConfig := flag.String("agent-config", "/etc/rasul-monitor.json", "private monitoring agent configuration")
 	monitorVersion := flag.Bool("monitor-version", false, "print monitoring protocol version")
 	mode := flag.String("mode", "control", "control or proxy")
@@ -73,6 +81,9 @@ func Main() {
 			log.Fatal(e)
 		}
 		api := &API{ApplicationsPath: applicationsPath, Config: c, Store: store, Swarm: Swarm{Config: c, Runner: SSH{c}}, Token: token, WebhookToken: secret}
+		if os.Getenv("RASUL_MOJALOOP_DEPLOY") == "true" {
+			api.mojaloopDeploy.context = ctx
+		}
 		api.Connection, e = openConnection(c, filepath.Join(filepath.Dir(*state), "manager-connection.json"))
 		if e != nil {
 			log.Fatal(e)
