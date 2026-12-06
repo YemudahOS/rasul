@@ -19,6 +19,7 @@ import (
 func Main() {
 	mode := flag.String("mode", "dashboard", "dashboard or mojaloop (single Helm deployment)")
 	listen := flag.String("listen", "127.0.0.1:9080", "loopback dashboard address")
+	publicURL := flag.String("public-url", "", "HTTPS dashboard URL served by a local reverse proxy")
 	namespace := flag.String("hub-namespace", "mojaloop", "namespace of the Hub and backend")
 	switchRelease := flag.String("switch-release", "switch", "Hub Helm release name")
 	backendRelease := flag.String("backend-release", "backend", "example backend Helm release name")
@@ -32,7 +33,7 @@ func Main() {
 	case "mojaloop":
 		err = options.deploy(ctx)
 	case "dashboard":
-		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"))
+		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"), *publicURL)
 	default:
 		err = fmt.Errorf("unknown mode %q", *mode)
 	}
@@ -41,13 +42,17 @@ func Main() {
 	}
 }
 
-func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password string) error {
+func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password, publicURL string) error {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil || !net.ParseIP(host).IsLoopback() {
 		return errors.New("-listen must be a loopback IP and port, such as 127.0.0.1:9080")
 	}
 	if len(password) < 16 {
 		return errors.New("set RASUL_PASSWORD to a password of at least 16 characters")
+	}
+	proxy, err := parsePublicOrigin(publicURL)
+	if err != nil {
+		return err
 	}
 	if !dnsLabel(namespace, 63) || !dnsLabel(switchRelease, 38) || !dnsLabel(backendRelease, 53) || switchRelease == backendRelease {
 		return errors.New("provide valid, distinct release names and a valid Hub namespace")
@@ -78,6 +83,7 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 		switchRelease: switchRelease, backendRelease: backendRelease, timeout: o.timeout, run: runCommand,
 	}
 	dashboard := newDashboard(ctx, target, password)
+	dashboard.publicOrigin = proxy
 	dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)
 	defer dashboard.forwards.close()
 	server := &http.Server{

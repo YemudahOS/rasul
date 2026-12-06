@@ -9,7 +9,6 @@ import (
 	"errors"
 	"io"
 	"io/fs"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -33,6 +32,7 @@ type dashboard struct {
 	cluster          cluster
 	password         [32]byte
 	forwards         *forwardManager
+	publicOrigin     publicOrigin
 	bootstrap        *ubuntuSetup
 	setupUnavailable string
 	mu               sync.Mutex
@@ -63,12 +63,9 @@ func (d *dashboard) routes() http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
-		host := r.Host
-		if value, _, err := net.SplitHostPort(host); err == nil {
-			host = value
-		}
-		if !strings.EqualFold(host, "localhost") && !net.ParseIP(strings.Trim(host, "[]")).IsLoopback() {
-			http.Error(w, "open the dashboard on localhost", http.StatusForbidden)
+		origin := d.requestOrigin(r)
+		if origin == "" {
+			http.Error(w, "open the dashboard on localhost or at its configured HTTPS address", http.StatusForbidden)
 			return
 		}
 		user, pass, ok := r.BasicAuth()
@@ -78,9 +75,12 @@ func (d *dashboard) routes() http.Handler {
 			http.Error(w, "sign in to Rasul", http.StatusUnauthorized)
 			return
 		}
-		if r.Method == http.MethodPost && r.Header.Get("Origin") != "http://"+r.Host {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": "submit changes from the dashboard"})
-			return
+		if r.Method == http.MethodPost {
+			origins := r.Header.Values("Origin")
+			if len(origins) != 1 || origins[0] != origin {
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "submit changes from the dashboard"})
+				return
+			}
 		}
 		mux.ServeHTTP(w, r)
 	})

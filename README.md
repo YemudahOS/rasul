@@ -42,3 +42,30 @@ pass `-kubeconfig /path/to/config -kube-context CONTEXT`.
 
 See the [Ubuntu sandbox setup](MOJALOOP.md) for the pinned versions, initial
 deployment, and DFSP testing workflow.
+
+## Access Rasul through Nginx
+
+Use an existing HTTPS virtual host for Rasul on the same server. Set
+`-public-url` to its browser address and leave the Rasul listener on loopback.
+Use a hostname covered by the virtual host's TLS certificate.
+
+```bash
+rasul -public-url https://rasul.example.com
+```
+
+In that virtual host's existing TLS-enabled `server` block, point the root
+location at Rasul and preserve the browser's host and Nginx's connection scheme.
+
+```nginx
+location / {
+    proxy_pass http://127.0.0.1:9080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    proxy_set_header Authorization $http_authorization;
+    proxy_cache off;
+}
+```
+
+On Ubuntu, run `nginx -t && systemctl reload nginx` as root and open the
+configured HTTPS address in your workstation's browser. Sign in as
+`operator` with the Rasul password.
