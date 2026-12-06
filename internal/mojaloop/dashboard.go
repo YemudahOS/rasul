@@ -37,6 +37,8 @@ type dashboard struct {
 	mcmValues        string
 	environmentFile  string
 	savedEnvironment environmentSettings
+	vaultFile        string
+	vaultSettings    vaultSettings
 	bootstrap        *ubuntuSetup
 	setupUnavailable string
 	mu               sync.Mutex
@@ -63,11 +65,16 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("GET /api/browser-services", d.browserServices)
 	mux.HandleFunc("POST /api/toolkit/configure", d.configureToolkit)
 	mux.HandleFunc("POST /api/mcm/install", d.installMCM)
+	mux.HandleFunc("POST /api/mcm/database", d.configureMCMDatabase)
 	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/setup", d.setupStatus)
 	mux.HandleFunc("POST /api/setup", d.setupServer)
 	mux.HandleFunc("GET /api/environment-setup", d.environmentConfig)
 	mux.HandleFunc("POST /api/environment-setup", d.completeEnvironment)
+	mux.HandleFunc("GET /api/vault/config", d.vaultConfiguration)
+	mux.HandleFunc("POST /api/vault/health", d.vaultHealthCheck)
+	mux.HandleFunc("POST /api/vault/install", d.installVault)
+	mux.HandleFunc("POST /api/vault/connect", d.connectMCMVault)
 	static, _ := fs.Sub(webFiles, "web")
 	mux.Handle("GET /", http.FileServerFS(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -112,7 +119,8 @@ func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
 			(item.Name == d.cluster.switchRelease || item.Name == d.cluster.backendRelease || item.Name == "mcm")
 		simulator := strings.HasPrefix(item.Namespace, "dfsp-") && strings.HasPrefix(item.Chart, "mojaloop-simulator-")
 		mcm := strings.HasPrefix(item.Chart, "connection-manager-")
-		if hub || simulator || mcm {
+		vault := item.Namespace == vaultNamespace && item.Name == vaultChart
+		if hub || simulator || mcm || vault {
 			result = append(result, item)
 		}
 	}

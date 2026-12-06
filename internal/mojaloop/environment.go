@@ -40,11 +40,15 @@ func readEnvironment(path string) (environmentSettings, error) {
 }
 
 func writeEnvironment(path string, settings environmentSettings) error {
+	return writeSettings(path, settings)
+}
+
+func writeSettings(path string, settings any) error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err
 	}
-	file, err := os.CreateTemp(dir, ".environment-")
+	file, err := os.CreateTemp(dir, ".settings-")
 	if err != nil {
 		return err
 	}
@@ -68,6 +72,9 @@ func (d *dashboard) environment() environmentSettings {
 func (d *dashboard) configuredCluster() cluster {
 	target := d.cluster
 	target.toolkitURL = d.environment().ToolkitURL
+	d.mu.Lock()
+	target.vault = d.vaultSettings
+	d.mu.Unlock()
 	return target
 }
 
@@ -157,7 +164,7 @@ func (d *dashboard) completeEnvironment(w http.ResponseWriter, r *http.Request) 
 }
 
 func (d *dashboard) applyEnvironment(ctx context.Context, req environmentRequest, progress func(string)) error {
-	target := d.cluster
+	target := d.configuredCluster()
 	target.toolkitURL = req.ToolkitURL
 	if req.InstallHub {
 		bootstrap := *d.bootstrap

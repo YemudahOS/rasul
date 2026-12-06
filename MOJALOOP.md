@@ -214,6 +214,55 @@ ml-testing-toolkit:
 The dashboard distinguishes missing Toolkit services from installed services
 awaiting an HTTPS route.
 
+### Configure the Connection Manager database
+
+Open **Connection Manager database → Configure MCM database** before installing
+MCM. Choose **Hub MySQL** to use the example backend's `mysqldb-0`. Rasul uses
+the MySQL pod's root credential to create the dedicated `mcm` schema and
+account, generates a password when needed, and checks that the account can
+log in. An existing `mcm` account keeps its current MySQL password. If its
+current password differs from the Kubernetes Secret, choose **Existing
+database**, enter the current password, and retry **Hub MySQL**.
+
+For a separately managed database, choose **Existing database** and enter the
+account's current password. Supply the database host, user, port, schema, and
+TLS settings in the MCM Helm values. Rasul stores the password in
+`mcm-test/mcm-db` and configures the chart to read it from the Secret. On an
+existing MCM installation, Rasul updates the API Deployment and requests a
+rollout. MySQL passwords stay out of Rasul's configuration and operation logs.
+
+### Set up Vault for Connection Manager
+
+You can use an existing Vault service or choose **Vault → Install Vault** to
+install the pinned HashiCorp chart `0.34.1` as `vault` in the `vault` namespace.
+Supply reviewed [HA Helm values](https://developer.hashicorp.com/vault/docs/deploy/kubernetes/helm/examples/ha-with-raft)
+with persistent storage, a TLS listener, the mounted TLS certificate Secret,
+and your seal configuration. The install uses an internal ClusterIP service.
+Rasul records Helm progress without waiting for a new Vault to be unsealed.
+
+Initialize and unseal a new Vault through your Vault operator procedure.
+Prepare the PKI mounts and signing roles approved for your Hub. Configure a
+[Vault Kubernetes auth role](https://developer.hashicorp.com/vault/docs/auth/kubernetes)
+bound to the MCM API service account (`connection-manager-api` in `mcm-test`
+by default). Give it the policy needed for the configured PKI mounts and the
+MCM KV v1 mount. Keep the Vault admin token, unseal and recovery keys, and
+private CA keys in your approved infrastructure.
+
+1. Open **Vault → Configure MCM Vault**. Enter the Vault HTTPS address, the
+   Kubernetes auth mount and role, the PKI and KV mounts, and the signing roles.
+   If the Vault TLS certificate uses a private CA, reference a Kubernetes
+   Secret in `mcm-test` with the public CA bundle under `ca.crt`.
+2. Choose **Check Vault status**. Continue once it reports an unsealed Vault.
+   For the in-cluster address the Vault pod needs to trust the listener's CA
+   through `VAULT_CACERT` when the CA is private.
+3. Choose **Connect MCM**. Rasul saves the connection settings for future MCM
+   installs. If the current chart's MCM API already exists, Rasul updates its
+   Deployment and waits for the API to respond. Check **Operation logs**.
+
+An existing MCM API can be connected even if its Helm release is pending.
+The deployment update leaves the Helm revision status as it was. If you
+upgrade MCM outside Rasul, keep the same Vault settings in your Helm values.
+
 ### Install Connection Manager
 
 Prepare a server-side Helm values file for the official Connection Manager

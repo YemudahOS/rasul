@@ -75,6 +75,7 @@ func subprocess(ctx context.Context, program string, args ...string) *exec.Cmd {
 type cluster struct {
 	kubeconfig, context, namespace, switchRelease, backendRelease string
 	toolkitURL                                                    string
+	vault                                                         vaultSettings
 	timeout                                                       time.Duration
 	run                                                           commandRunner
 }

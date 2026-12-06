@@ -38,7 +38,7 @@ func (d *dashboard) installMCM(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		d.startOperation(w, "mcm", "", "Starting Connection Manager installation", func(ctx context.Context, progress func(string)) error {
-			return d.cluster.setupMCMWithValues(ctx, *request.Values, progress)
+			return d.configuredCluster().setupMCMWithValues(ctx, *request.Values, progress)
 		})
 		return
 	}
@@ -48,7 +48,7 @@ func (d *dashboard) installMCM(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d.startOperation(w, "mcm", "", "Starting Connection Manager installation", func(ctx context.Context, progress func(string)) error {
-		return d.cluster.setupMCM(ctx, values, progress)
+		return d.configuredCluster().setupMCM(ctx, values, progress)
 	})
 }
 
@@ -158,6 +158,28 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 	args := []string{action, mcmRelease, chart, "--namespace", mcmNamespace,
 		"--values", path, "--set-string", "fullnameOverride=" + mcmFullName,
 		"--wait", "--wait-for-jobs", "--hide-notes", "--timeout", c.timeout.String()}
+	dbArgs, err := c.mcmDBHelmArgs(ctx)
+	if err != nil {
+		return err
+	}
+	args = append(args, dbArgs...)
+	if c.vault.Address != "" {
+		args = append(args, c.vault.helmArgs()...)
+	}
+	if c.vault.CASecret != "" {
+		deployment := filepath.Join(chart, "templates", "api-deployment.yaml")
+		raw, err := os.ReadFile(deployment)
+		if err != nil {
+			return err
+		}
+		patched, err := addMCMVaultCAMount(raw, c.vault.CASecret)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(deployment, patched, 0600); err != nil {
+			return err
+		}
+	}
 	if action == "install" {
 		progress("Installing Connection Manager and waiting for its migration and workloads")
 		args = append(args, "--create-namespace")

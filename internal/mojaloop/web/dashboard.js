@@ -24,6 +24,18 @@ const installMCMButton = document.querySelector("#install-mcm");
 const mcmConfig = document.querySelector("#mcm-config");
 const mcmValuesInput = document.querySelector("#mcm-values-input");
 const configureToolkitButton = document.querySelector("#configure-toolkit");
+const mcmDBButton = document.querySelector("#open-mcm-db");
+const mcmDBDialog = document.querySelector("#mcm-db-dialog");
+const mcmDBForm = document.querySelector("#mcm-db-form");
+const mcmDBSource = document.querySelector("#mcm-db-source");
+const mcmDBPassword = document.querySelector("#mcm-db-password");
+const vaultInstallButton = document.querySelector("#open-vault-install");
+const vaultConfigButton = document.querySelector("#open-vault-config");
+const vaultInstallDialog = document.querySelector("#vault-install-dialog");
+const vaultConfigDialog = document.querySelector("#vault-config-dialog");
+const vaultForm = document.querySelector("#vault-config-form");
+const vaultHealth = document.querySelector("#vault-health");
+const vaultCheckButton = document.querySelector("#check-vault");
 const backendNames = { simulator: "Simulator", real: "Real system", unknown: "Unclassified" };
 let polling = false;
 let submitting = false;
@@ -37,6 +49,7 @@ let switchDeployed = false;
 let mcmInstallAvailable = false;
 let serverMCMValues = false;
 let toolkitConfigurationAvailable = false;
+let vaultInstalled = false;
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -50,6 +63,9 @@ function busy(active) {
   updateHubButtons();
   installMCMButton.disabled = active || !mcmInstallAvailable;
   configureToolkitButton.disabled = active || !toolkitConfigurationAvailable;
+  mcmDBButton.disabled = active;
+  vaultInstallButton.disabled = active || vaultInstalled;
+  vaultConfigButton.disabled = active;
   for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
   updateAdapterForm();
 }
@@ -121,6 +137,9 @@ async function loadReleases() {
     const data = await request("/api/deployments");
     backendDeployed = data.backendDeployed;
     switchDeployed = data.switchDeployed;
+    vaultInstalled = data.releases.some(release => release.namespace === "vault" && release.name === "vault" && release.chart.startsWith("vault-") && release.status === "deployed");
+    vaultInstallButton.disabled = running || vaultInstalled;
+    vaultInstallButton.textContent = vaultInstalled ? "Vault installed" : "Install Vault";
     document.querySelector("#target").textContent = data.context + " / " + data.namespace;
     document.querySelector("#hub-version").textContent = data.hubVersion;
     document.querySelector("#adapter-version").textContent = data.adapterVersion;
@@ -276,6 +295,70 @@ async function submitOperation(path, body) {
 for (const button of hubButtons) {
   button.addEventListener("click", () => submitOperation("/api/deployments", { component: button.dataset.component }));
 }
+mcmDBButton.addEventListener("click", () => mcmDBDialog.showModal());
+document.querySelector("#cancel-mcm-db").addEventListener("click", () => mcmDBDialog.close());
+mcmDBDialog.addEventListener("close", () => { mcmDBPassword.value = ""; });
+mcmDBSource.addEventListener("change", () => {
+  const useHub = mcmDBSource.value === "hub";
+  document.querySelector("#mcm-db-hub-help").hidden = !useHub;
+  document.querySelector("#mcm-db-password-fields").hidden = useHub;
+  mcmDBPassword.disabled = useHub;
+  mcmDBPassword.required = !useHub;
+  if (useHub) mcmDBPassword.value = "";
+});
+mcmDBForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const useHub = mcmDBSource.value === "hub";
+  const password = useHub ? "" : mcmDBPassword.value;
+  mcmDBDialog.close();
+  submitOperation("/api/mcm/database", { useHub, password });
+});
+vaultInstallButton.addEventListener("click", () => vaultInstallDialog.showModal());
+vaultConfigButton.addEventListener("click", async () => {
+  try {
+    const config = await request("/api/vault/config");
+    if (running || vaultConfigDialog.open) return;
+    for (const [key, value] of Object.entries(config)) vaultForm.elements.namedItem(key).value = value;
+    vaultHealth.textContent = "";
+    vaultConfigDialog.showModal();
+  } catch (error) {
+    document.querySelector("#vault-summary").textContent = error.message;
+  }
+});
+for (const button of document.querySelectorAll("[data-close-vault]")) {
+  button.addEventListener("click", () => button.closest("dialog").close());
+}
+vaultInstallDialog.addEventListener("close", () => vaultInstallDialog.querySelector("form").reset());
+document.querySelector("#vault-install-form").addEventListener("submit", event => {
+  event.preventDefault();
+  const values = new FormData(event.currentTarget).get("values");
+  vaultInstallDialog.close();
+  submitOperation("/api/vault/install", { values });
+});
+vaultCheckButton.addEventListener("click", async () => {
+  const address = vaultForm.elements.namedItem("address");
+  if (!address.reportValidity()) return;
+  vaultCheckButton.disabled = true;
+  vaultHealth.textContent = "Checking Vault…";
+  try {
+    const { state } = await request("/api/vault/health", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ address: address.value, caSecret: vaultForm.elements.namedItem("caSecret").value })
+    });
+    vaultHealth.textContent = state;
+  } catch (error) {
+    vaultHealth.textContent = error.message;
+  } finally {
+    vaultCheckButton.disabled = false;
+  }
+});
+vaultForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const config = Object.fromEntries(new FormData(vaultForm));
+  vaultConfigDialog.close();
+  submitOperation("/api/vault/connect", config);
+});
 setupButton.addEventListener("click", () => {
   if (window.confirm("Set up Mojaloop on the Ubuntu server running Rasul? This may install and start K3s, install Helm, and deploy the example backend, Hub and Testing Toolkit.")) {
     submitOperation("/api/setup", {});

@@ -100,6 +100,11 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 		switchRelease: switchRelease, backendRelease: backendRelease, toolkitURL: toolkit.url, timeout: o.timeout, run: runCommand,
 	}
 	settingsPath := environmentPath(home, target)
+	vaultPath := strings.TrimSuffix(settingsPath, ".json") + "-vault.json"
+	vault, err := readVaultSettings(vaultPath)
+	if err != nil {
+		return fmt.Errorf("read Vault settings: %w", err)
+	}
 	saved, err := readEnvironment(settingsPath)
 	if err != nil {
 		return fmt.Errorf("read environment settings: %w", err)
@@ -120,6 +125,8 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	dashboard.mcmValues = mcmValues
 	dashboard.environmentFile = settingsPath
 	dashboard.savedEnvironment = saved
+	dashboard.vaultFile = vaultPath
+	dashboard.vaultSettings = vault
 	dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)
 	defer dashboard.forwards.close()
 	if saved.KeepForward {
