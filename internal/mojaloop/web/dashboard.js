@@ -52,9 +52,27 @@ let toolkitConfigurationAvailable = false;
 let vaultInstalled = false;
 
 async function request(path, options) {
-  const response = await fetch(path, options);
-  const data = await response.json();
-  if (!response.ok) throw new Error(data.error || "Dashboard request failed");
+  const headers = new Headers(options?.headers);
+  headers.set("Accept", "application/json");
+  const response = await fetch(path, { ...options, headers });
+  const status = `HTTP ${response.status}`;
+  if (response.headers.get("cf-mitigated") === "challenge") {
+    const ray = response.headers.get("cf-ray");
+    throw new Error(`Cloudflare challenged the dashboard request (${status}${ray ? `, Ray ID ${ray}` : ""}). Check Cloudflare Security Events.`);
+  }
+  const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
+  if (type !== "application/json" && !type.endsWith("+json")) {
+    if (response.status === 401) throw new Error(`Rasul sign-in required (${status}). Reload the dashboard and sign in.`);
+    const detail = response.redirected ? "redirected to a page" : type === "text/html" ? "returned an HTML page" : "returned a non-JSON response";
+    throw new Error(`The dashboard request ${detail} (${status}). Check the response in the browser Network tab.`);
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(`The dashboard received an invalid JSON response (${status}).`);
+  }
+  if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : `Dashboard request failed (${status}).`);
   return data;
 }
 
