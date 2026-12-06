@@ -343,22 +343,26 @@ authentication, enter an operator bearer token and refresh the list.
   certificate and approved CA chain. Rasul verifies the signature chain,
   validity dates, client usage, and CSR match before submitting the files.
 
-Select **Onboard DFSP** after validation to publish the certificate bundle and
-IP whitelist through MCM. Register and activate the corresponding participant
-in the Hub ledger before using **Deploy adapter**.
+For a new simulator, create its DFSP record and select its currency in
+Connection Manager. In Rasul, select the DFSP under **DFSP certificates**,
+choose **Simulator**, confirm that it runs on the sandbox Hub, and sign the
+certificate. Once validation completes, select **Set up simulator**. Rasul
+publishes the certificate bundle and IP whitelist through MCM, prepares the
+Hub ledger, and deploys the adapter, simulator, and Redis. It connects all 13
+Hub callbacks to the adapter and reports each stage in **Operation logs**.
 
-1. In Connection Manager, create a DFSP. Use 2–30 lowercase letters or digits
-   and a currency already configured on the Hub. Add the DFSP CA and complete
-   its outbound TLS client certificate enrollment before selecting **Onboard**.
-   This action publishes the DFSP certificate bundle and the IP whitelist.
-   Register the participant in the Hub ledger before deploying its adapter.
-2. Click **Refresh** in Rasul, select the DFSP ID, and click **Deploy adapter**.
-   The dropdown lists participants registered in the configured Hub ledger,
-   excluding the Hub's own account.
-3. Leave **Connect Hub callbacks** selected to register the 13 sandbox
-   callback URLs. Clear it to deploy before activating ledger accounts or to manage callbacks
-   separately. If a callback already points elsewhere, Rasul stops and
-   reports the conflict.
+The Hub ID uses the lowercase form of the Connection Manager ID. Rasul
+creates missing Hub accounts and, when needed, a deferred net settlement
+model scoped to the DFSP's currency. New participant accounts start with a
+zero initial position and zero net debit cap. You can retry setup when a
+step fails. Rasul reuses active accounts, compatible settlement models, and
+installed releases. It reports conflicts with existing callback URLs or
+ledger settings for review.
+
+For a real DFSP, select **Onboard DFSP** after validation to publish the
+certificate bundle and IP whitelist through MCM. For an existing sandbox
+participant with active accounts, **Deploy adapter** can install or
+reconnect the simulator directly from the Hub participant list.
 
 **DFSP adapters** lists SDK Scheme Adapter workloads in the connected cluster,
 including the switch's built-in simulators and standalone DFSP releases. It

@@ -87,7 +87,7 @@
           </label>
           <button class="primary" type="submit" disabled>Deploy adapter</button>
         </form>
-        <p class="hint"><a href="#dfsp-certificates-title">Manage DFSP certificates</a></p>
+        <p class="hint"><a href="#dfsp-certificates-title">Set up a simulator from Connection Manager</a></p>
       </section>
     </div>
     <section class="panel releases" aria-labelledby="access-title">
@@ -289,6 +289,7 @@
           <input id="certificate-vault-token" type="password" autocomplete="off">
           <p class="hint">Rasul uses a dedicated Vault sandbox issuer to sign the CSR for the simulator adapter’s internal DNS name.</p>
           <label class="check"><input id="certificate-confirm-simulator" type="checkbox"> This DFSP is a simulator on the sandbox Hub</label>
+          <p class="hint" id="certificate-setup-help">After validation, set up the simulator to prepare its Hub ledger accounts, deploy the adapter, and connect callbacks.</p>
         </div>
         <div id="certificate-real" hidden>
           <label for="certificate-leaf-file">Signed TLS client certificate (PEM)</label>
@@ -302,6 +303,7 @@
         <div class="hub-actions">
           <button class="primary" type="submit" id="certificate-apply" hidden disabled>Sign simulator certificate</button>
           <button class="secondary" type="button" id="certificate-onboard" disabled>Onboard DFSP</button>
+          <button class="primary" type="button" id="certificate-setup-simulator" aria-describedby="certificate-setup-help" hidden disabled>Set up simulator</button>
         </div>
       </form>
     </section>

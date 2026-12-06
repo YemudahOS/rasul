@@ -11,10 +11,28 @@ import (
 )
 
 const dfspSandboxPKI = "rasul-dfsp-sandbox"
+const dfspSandboxCAName = "Rasul DFSP Sandbox CA"
+
+func simulatorHost(id string) string {
+	return "dfsp-sim-" + id + "-scheme-adapter.dfsp-" + id + ".svc.cluster.local"
+}
+
+func sandboxEnrollmentID(mcmID string, ca mcmCA, enrollment mcmEnrollment) string {
+	id := strings.ToLower(mcmID)
+	if !dfspID.MatchString(id) || !isParticipantID(id) || enrollment.State != "CERT_SIGNED" || enrollment.Validation != "VALID" {
+		return ""
+	}
+	roots, err := certificatePEMs(ca.Root)
+	if err != nil || len(roots) != 1 || roots[0].Subject.CommonName != dfspSandboxCAName ||
+		validateSandboxLeaf(enrollment.CSR, enrollment.Certificate, ca, simulatorHost(id)) != nil {
+		return ""
+	}
+	return id
+}
 
 func (d *dashboard) signSandboxDFSPCertificate(ctx context.Context, req dfspCertificateRequest, existingCA mcmCA, enrollment mcmEnrollment, progress func(string)) (mcmCA, string, error) {
 	id := strings.ToLower(req.DFSP)
-	host := "dfsp-sim-" + id + "-scheme-adapter.dfsp-" + id + ".svc.cluster.local"
+	host := simulatorHost(id)
 	csr, err := parseDFSPCSR(enrollment.CSR)
 	if err != nil {
 		return mcmCA{}, "", err
@@ -111,10 +129,9 @@ func (v vaultMCMAdmin) ensureDFSPSandboxCA(ctx context.Context) (mcmCA, error) {
 	if err != nil {
 		return mcmCA{}, err
 	}
-	const name = "Rasul DFSP Sandbox CA"
 	if !exists {
 		if _, err := v.write(ctx, dfspSandboxPKI+"/root/generate/internal", map[string]any{
-			"common_name": name, "issuer_name": dfspSandboxPKI, "ttl": "8760h", "key_type": "rsa", "key_bits": 3072,
+			"common_name": dfspSandboxCAName, "issuer_name": dfspSandboxPKI, "ttl": "8760h", "key_type": "rsa", "key_bits": 3072,
 		}); err != nil {
 			return mcmCA{}, err
 		}
@@ -125,7 +142,7 @@ func (v vaultMCMAdmin) ensureDFSPSandboxCA(ctx context.Context) (mcmCA, error) {
 	}
 	certificate, _ := issuer["certificate"].(string)
 	chain, err := certificatePEMs(certificate)
-	if err != nil || len(chain) != 1 || chain[0].Subject.CommonName != name || !chain[0].IsCA || chain[0].CheckSignatureFrom(chain[0]) != nil {
+	if err != nil || len(chain) != 1 || chain[0].Subject.CommonName != dfspSandboxCAName || !chain[0].IsCA || chain[0].CheckSignatureFrom(chain[0]) != nil {
 		return mcmCA{}, errors.New("the configured simulator issuer is missing its expected root certificate")
 	}
 	return mcmCA{Root: certificate}, nil

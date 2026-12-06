@@ -14,6 +14,8 @@
   const downloadCSR = form.querySelector("#certificate-download-csr");
   const submit = form.querySelector("#certificate-apply");
   const onboard = form.querySelector("#certificate-onboard");
+  const setupSimulator = form.querySelector("#certificate-setup-simulator");
+  const setupHelp = form.querySelector("#certificate-setup-help");
   const status = form.querySelector("#certificate-status");
   const endpoint = "/api/dfsps/certificates";
   let loading = false;
@@ -30,6 +32,13 @@
     createCSR.disabled = blocked || !enrollment || Boolean(enrollment.enrollment);
     downloadCSR.disabled = blocked || !enrollment?.csr;
     onboard.disabled = blocked || !enrollment?.ready;
+    setupSimulator.hidden = !simulator;
+    const currency = dfsp.selectedOptions[0]?.dataset.currency || "";
+    const readyToSetup = Boolean(enrollment?.sandboxID) && /^[A-Z]{3}$/.test(currency);
+    setupSimulator.disabled = blocked || !simulator || !simulatorConfirmed.checked || !readyToSetup;
+    setupHelp.textContent = readyToSetup ?
+      `Prepare ${enrollment.sandboxID} in ${currency}, deploy its adapter and simulator, and connect Hub callbacks.` :
+      "Sign and validate the simulator certificate and set its currency in Connection Manager to enable setup.";
     submit.hidden = !mode.value;
     submit.textContent = simulator ? "Sign simulator certificate" : "Upload and validate certificate";
     const readyToSign = simulator && simulatorConfirmed.checked && vaultToken.value.trim();
@@ -77,7 +86,11 @@
     try {
       const rows = await read("list");
       dfsp.replaceChildren(new Option("Select a DFSP", ""));
-      for (const { id, name } of rows) dfsp.add(new Option(name && name !== id ? `${id} · ${name}` : id, id));
+      for (const { id, name, monetaryZoneId } of rows) {
+        const option = new Option(name && name !== id ? `${id} · ${name}` : id, id);
+        option.dataset.currency = monetaryZoneId || "";
+        dfsp.add(option);
+      }
       if (rows.some(row => row.id === selected)) dfsp.value = selected;
       if (dfsp.value) await loadStatus();
       else status.textContent = rows.length ? "Select a DFSP to check its certificate status." : "Create a DFSP in Connection Manager first.";
@@ -121,6 +134,12 @@
   onboard.addEventListener("click", () => {
     if (window.confirm(`Publish ${dfsp.value}'s certificate bundle and refresh the IP whitelist in Connection Manager?`)) {
       runCertificateAction("onboard", { confirmed: true });
+    }
+  });
+  setupSimulator.addEventListener("click", () => {
+    const currency = dfsp.selectedOptions[0]?.dataset.currency;
+    if (window.confirm(`Set up ${enrollment.sandboxID} as a sandbox simulator in ${currency}? New ledger accounts start with zero position and zero debit cap.`)) {
+      runCertificateAction("setup-simulator", { confirmed: true, currency });
     }
   });
   form.addEventListener("submit", async event => {

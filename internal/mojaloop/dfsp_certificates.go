@@ -17,8 +17,9 @@ import (
 var mcmDFSPID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,62}$`)
 
 type mcmParticipant struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID             string `json:"id"`
+	Name           string `json:"name"`
+	MonetaryZoneID string `json:"monetaryZoneId"`
 }
 
 type mcmCA struct {
@@ -41,6 +42,7 @@ type dfspCertificateRequest struct {
 	VaultToken      string `json:"vaultToken"`
 	Confirmed       bool   `json:"confirmed"`
 	Enrollment      string `json:"enrollment"`
+	Currency        string `json:"currency"`
 	RootCertificate string `json:"rootCertificate"`
 	Chain           string `json:"intermediateChain"`
 	Certificate     string `json:"certificate"`
@@ -78,10 +80,11 @@ func (d *dashboard) dfspCertificates(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var ledgerStatus string
+		sandboxID := sandboxEnrollmentID(req.DFSP, ca, enrollment)
 		if participants, err := d.cluster.participants(r.Context()); err == nil {
 			ledgerStatus = "Participant missing"
 			for _, participant := range participants {
-				if participant.ID == req.DFSP {
+				if participant.ID == req.DFSP || participant.ID == sandboxID {
 					ledgerStatus = "Participant registered · inactive"
 					if participant.Active {
 						ledgerStatus = "Participant registered · active"
@@ -93,11 +96,12 @@ func (d *dashboard) dfspCertificates(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"caRegistered": ca.Root != "", "enrollment": enrollment.ID.String(), "csr": enrollment.CSR,
 			"state": enrollment.State, "validation": enrollment.Validation, "ledger": ledgerStatus,
-			"ready": ca.Root != "" && validateClientCertificate(enrollment.CSR, enrollment.Certificate, ca) == nil && enrollment.Validation == "VALID",
+			"sandboxID": sandboxID,
+			"ready":     ca.Root != "" && validateClientCertificate(enrollment.CSR, enrollment.Certificate, ca) == nil && enrollment.Validation == "VALID",
 		})
 		return
 	}
-	if !slices.Contains([]string{"csr", "sign", "upload", "onboard"}, req.Action) || (req.Action != "csr" && !req.Confirmed) ||
+	if !slices.Contains([]string{"csr", "sign", "upload", "onboard", "setup-simulator"}, req.Action) || (req.Action != "csr" && !req.Confirmed) ||
 		(req.Action == "sign" && (req.VaultToken == "" || d.vaultFile == "" || !dfspID.MatchString(strings.ToLower(req.DFSP)))) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "confirm the certificate action and provide the required credentials"})
 		return
@@ -199,6 +203,9 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 	if enrollment.CSR == "" || enrollment.ID == "" {
 		return errors.New("generate a CSR before continuing")
 	}
+	if req.Action == "setup-simulator" {
+		return d.setupEnrolledSimulator(ctx, mcm, path, req, ca, enrollment, progress)
+	}
 	if req.Action == "onboard" {
 		if enrollment.State != "CERT_SIGNED" || enrollment.Validation != "VALID" {
 			return errors.New("complete certificate validation before onboarding")
@@ -252,6 +259,38 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 	}
 	progress("Certificate validated. The DFSP is ready for certificate onboarding.")
 	return nil
+}
+
+func (d *dashboard) setupEnrolledSimulator(ctx context.Context, mcm mcmCertificateClient, path string, req dfspCertificateRequest, ca mcmCA, enrollment mcmEnrollment, progress func(string)) error {
+	id := sandboxEnrollmentID(req.DFSP, ca, enrollment)
+	if id == "" {
+		return errors.New("sign and validate this DFSP with the Rasul sandbox issuer before setting up its simulator")
+	}
+	var participants []mcmParticipant
+	if err := mcm.call(ctx, "GET", "/dfsps", nil, &participants); err != nil {
+		return err
+	}
+	var currency string
+	for _, participant := range participants {
+		if participant.ID == req.DFSP {
+			currency = participant.MonetaryZoneID
+		} else if strings.EqualFold(participant.ID, req.DFSP) {
+			return errors.New("multiple Connection Manager DFSPs map to this simulator ID")
+		}
+	}
+	if !ledgerCurrency.MatchString(currency) {
+		return errors.New("set an ISO currency in this DFSP's Connection Manager monetary zone")
+	}
+	if currency != req.Currency {
+		return errors.New("the DFSP's currency changed; refresh DFSPs before setting up the simulator")
+	}
+	progress("Publishing the simulator certificate bundle and IP whitelist through Connection Manager")
+	if err := mcm.call(ctx, "POST", path+"/onboard", nil, nil); err != nil {
+		return err
+	}
+	return d.configuredCluster().setupSimulator(ctx, deploymentRequest{
+		Component: "simulator", DFSP: id, Callbacks: true, sandboxCurrency: currency,
+	}, progress)
 }
 
 func parseDFSPCSR(raw string) (*x509.CertificateRequest, error) {

@@ -53,10 +53,7 @@ func (c cluster) participants(ctx context.Context) ([]dfspParticipant, error) {
 	if err != nil {
 		return nil, err
 	}
-	var participants []struct {
-		Name     string
-		IsActive int
-	}
+	var participants []ledgerParticipant
 	if err := json.Unmarshal(raw, &participants); err != nil {
 		return nil, err
 	}
