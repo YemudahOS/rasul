@@ -68,12 +68,6 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	if err != nil || (mcm.host != "" && (mcm.host == proxy.host || mcm.host == toolkit.host)) {
 		return errors.New("-mcm-url must use a separate HTTPS origin, such as https://mcm.example.com")
 	}
-	if mcmValues != "" {
-		mcmValues, err = localMojaloopFile("mcm-values", mcmValues)
-		if err != nil {
-			return err
-		}
-	}
 	if !dnsLabel(namespace, 63) || !dnsLabel(switchRelease, 38) || !dnsLabel(backendRelease, 53) || switchRelease == backendRelease {
 		return errors.New("provide valid, distinct release names and a valid Hub namespace")
 	}

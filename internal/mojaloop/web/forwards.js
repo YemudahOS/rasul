@@ -50,11 +50,11 @@ function showBrowserServices() {
   }
   const mcm = browserServices.mcm;
   document.querySelector("#install-mcm").hidden = mcm === "installed" || mcm === "legacy";
-  allowMCMInstall(mcm === "missing" && browserAccess.mcmInstall);
+  allowMCMInstall(mcm === "missing" && browserServices.mcmInstall);
   switch (mcm) {
     case "missing":
-      mcmHelp.textContent = browserAccess.mcmInstall ? "Ready to install using the server's Helm values." :
-        "Start Rasul with -mcm-values to enable installation.";
+      mcmHelp.textContent = browserServices.mcmInstall ? "Ready to install using the server's Helm values." :
+        browserServices.mcmInstallError;
       break;
     case "installed":
       mcmHelp.textContent = browserAccess.mcmURL ? "Use the shared Traefik forward if the HTTPS route points to port 8080." :

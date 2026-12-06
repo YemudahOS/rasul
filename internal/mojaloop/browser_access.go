@@ -12,12 +12,10 @@ func (d *dashboard) browserAccess(w http.ResponseWriter, r *http.Request) {
 		Proxied    bool   `json:"proxied"`
 		ToolkitURL string `json:"toolkitURL,omitempty"`
 		MCMURL     string `json:"mcmURL,omitempty"`
-		MCMInstall bool   `json:"mcmInstall"`
 	}{
 		Proxied:    strings.HasPrefix(d.requestOrigin(r), "https://"),
 		ToolkitURL: d.cluster.toolkitURL,
 		MCMURL:     d.mcmURL,
-		MCMInstall: d.mcmValues != "",
 	})
 }
 
@@ -25,10 +23,17 @@ func (d *dashboard) browserServices(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	type status struct {
-		Toolkit string `json:"toolkit"`
-		MCM     string `json:"mcm"`
+		Toolkit         string `json:"toolkit"`
+		MCM             string `json:"mcm"`
+		MCMInstall      bool   `json:"mcmInstall"`
+		MCMInstallError string `json:"mcmInstallError,omitempty"`
 	}
 	result := status{Toolkit: "unknown", MCM: "unknown"}
+	if _, err := d.mcmValuesPath(); err != nil {
+		result.MCMInstallError = err.Error()
+	} else {
+		result.MCMInstall = true
+	}
 	frontend := d.cluster.switchRelease + "-ml-testing-toolkit-frontend"
 	backend := d.cluster.switchRelease + "-ml-testing-toolkit-backend"
 	if services, err := d.cluster.serviceNames(ctx, d.cluster.namespace, frontend, backend); err == nil {

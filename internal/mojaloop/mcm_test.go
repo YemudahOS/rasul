@@ -5,10 +5,26 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 )
+
+func TestMCMValuesCanAppearAfterDashboardStarts(t *testing.T) {
+	d := newDashboard(context.Background(), cluster{}, "sandbox-operator-password")
+	d.mcmValues = filepath.Join(t.TempDir(), "mcm-values.yaml")
+	if _, err := d.mcmValuesPath(); err == nil {
+		t.Fatal("accepted a missing MCM values file")
+	}
+	if err := os.WriteFile(d.mcmValues, []byte("{}"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if path, err := d.mcmValuesPath(); err != nil || path != d.mcmValues {
+		t.Fatalf("could not detect the newly created values file: %s, %v", path, err)
+	}
+}
 
 func TestPrivateMCMService(t *testing.T) {
 	source := []byte("spec:\n  type: \"NodePort\"\n  ports:\n      nodePort: {{ .ports.nodePort }}\n      targetPort: 8080\n")

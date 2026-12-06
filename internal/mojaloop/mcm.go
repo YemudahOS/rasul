@@ -28,13 +28,29 @@ func (d *dashboard) installMCM(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid Connection Manager installation request"})
 		return
 	}
-	if d.mcmValues == "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "start Rasul with -mcm-values pointing to your Connection Manager Helm values"})
+	values, err := d.mcmValuesPath()
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
 	d.startOperation(w, "mcm", "", "Starting Connection Manager installation", func(ctx context.Context, progress func(string)) error {
-		return d.cluster.setupMCM(ctx, d.mcmValues, progress)
+		return d.cluster.setupMCM(ctx, values, progress)
 	})
+}
+
+func (d *dashboard) mcmValuesPath() (string, error) {
+	if d.mcmValues == "" {
+		return "", errors.New("start Rasul with -mcm-values to enable installation")
+	}
+	path, err := localMojaloopFile("mcm-values", d.mcmValues)
+	if err != nil {
+		return "", err
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return "", fmt.Errorf("read mcm-values: %w", err)
+	}
+	return path, file.Close()
 }
 
 func (c cluster) setupMCM(ctx context.Context, values string, progress func(string)) error {
