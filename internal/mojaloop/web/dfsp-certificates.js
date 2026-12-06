@@ -1,0 +1,154 @@
+{
+  const form = document.querySelector("#dfsp-certificates");
+  const dfsp = form.querySelector("#certificate-dfsp");
+  const mode = form.querySelector("#certificate-mode");
+  const mcmToken = form.querySelector("#certificate-mcm-token");
+  const vaultToken = form.querySelector("#certificate-vault-token");
+  const simulatorConfirmed = form.querySelector("#certificate-confirm-simulator");
+  const caConfirmed = form.querySelector("#certificate-confirm-ca");
+  const leaf = form.querySelector("#certificate-leaf-file");
+  const root = form.querySelector("#certificate-root-file");
+  const chain = form.querySelector("#certificate-chain-file");
+  const refresh = form.querySelector("#certificate-refresh");
+  const createCSR = form.querySelector("#certificate-create-csr");
+  const downloadCSR = form.querySelector("#certificate-download-csr");
+  const submit = form.querySelector("#certificate-apply");
+  const onboard = form.querySelector("#certificate-onboard");
+  const status = form.querySelector("#certificate-status");
+  const endpoint = "/api/dfsps/certificates";
+  let loading = false;
+  let enrollment;
+
+  function updateButtons() {
+    const blocked = loading || running;
+    const simulator = mode.value === "sign";
+    const real = mode.value === "upload";
+    form.querySelector("#certificate-simulator").hidden = !simulator;
+    form.querySelector("#certificate-real").hidden = !real;
+    dfsp.disabled = blocked || dfsp.options.length < 2;
+    refresh.disabled = blocked;
+    createCSR.disabled = blocked || !enrollment || Boolean(enrollment.enrollment);
+    downloadCSR.disabled = blocked || !enrollment?.csr;
+    onboard.disabled = blocked || !enrollment?.ready;
+    submit.hidden = !mode.value;
+    submit.textContent = simulator ? "Sign simulator certificate" : "Upload and validate certificate";
+    const readyToSign = simulator && simulatorConfirmed.checked && vaultToken.value.trim();
+    const readyToUpload = real && caConfirmed.checked && leaf.files.length && (root.files.length || (enrollment?.caRegistered && !chain.files.length));
+    submit.disabled = blocked || !enrollment || enrollment.ready || (!readyToSign && !(enrollment.csr && readyToUpload));
+  }
+
+  function read(action) {
+    return request(endpoint, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, dfsp: dfsp.value, mcmToken: mcmToken.value.trim() })
+    });
+  }
+
+  async function loadStatus() {
+    enrollment = undefined;
+    if (!dfsp.value) {
+      status.textContent = "Select a DFSP to check its certificate status.";
+      updateButtons();
+      return;
+    }
+    loading = true;
+    status.textContent = "Checking the current outbound enrollment…";
+    updateButtons();
+    try {
+      enrollment = await read("status");
+      const stages = [enrollment.caRegistered ? "CA registered" : "CA missing"];
+      stages.push(enrollment.ready ? "Certificate validated" : enrollment.state === "CERT_SIGNED" ? "Certificate needs validation" : enrollment.csr ? "CSR awaiting signature" : "CSR missing");
+      if (enrollment.ledger) stages.push(enrollment.ledger);
+      status.textContent = stages.join(" · ");
+    } catch (error) {
+      status.textContent = error.message;
+    } finally {
+      loading = false;
+      updateButtons();
+    }
+  }
+
+  async function loadDFSPs() {
+    const selected = dfsp.value;
+    enrollment = undefined;
+    loading = true;
+    status.textContent = "Loading DFSPs from Connection Manager…";
+    updateButtons();
+    try {
+      const rows = await read("list");
+      dfsp.replaceChildren(new Option("Select a DFSP", ""));
+      for (const { id, name } of rows) dfsp.add(new Option(name && name !== id ? `${id} · ${name}` : id, id));
+      if (rows.some(row => row.id === selected)) dfsp.value = selected;
+      if (dfsp.value) await loadStatus();
+      else status.textContent = rows.length ? "Select a DFSP to check its certificate status." : "Create a DFSP in Connection Manager first.";
+    } catch (error) {
+      dfsp.replaceChildren(new Option("Select a DFSP", ""));
+      status.textContent = error.message;
+    } finally {
+      loading = false;
+      updateButtons();
+    }
+  }
+
+  async function runCertificateAction(action, values = {}) {
+    await submitOperation(endpoint, {
+      action, dfsp: dfsp.value, enrollment: enrollment?.enrollment || "", mcmToken: mcmToken.value.trim(), ...values
+    });
+    await loadStatus();
+  }
+
+  window.addEventListener("rasul:busy", updateButtons);
+  refresh.addEventListener("click", loadDFSPs);
+  dfsp.addEventListener("change", () => {
+    mode.value = "";
+    vaultToken.value = "";
+    simulatorConfirmed.checked = false;
+    caConfirmed.checked = false;
+    for (const input of [leaf, root, chain]) input.value = "";
+    loadStatus();
+  });
+  form.addEventListener("input", updateButtons);
+  form.addEventListener("change", updateButtons);
+  createCSR.addEventListener("click", () => runCertificateAction("csr"));
+  downloadCSR.addEventListener("click", () => {
+    const url = URL.createObjectURL(new Blob([enrollment.csr], { type: "application/pkcs10" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${dfsp.value}.csr`;
+    link.click();
+    URL.revokeObjectURL(url);
+  });
+  onboard.addEventListener("click", () => {
+    if (window.confirm(`Publish ${dfsp.value}'s certificate bundle and refresh the IP whitelist in Connection Manager?`)) {
+      runCertificateAction("onboard", { confirmed: true });
+    }
+  });
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    if (mode.value === "sign") {
+      const token = vaultToken.value.trim();
+      vaultToken.value = "";
+      await runCertificateAction("sign", { vaultToken: token, confirmed: simulatorConfirmed.checked });
+    } else {
+      const files = [leaf.files[0], root.files[0], chain.files[0]];
+      if (files.reduce((total, file) => total + (file?.size || 0), 0) > 96 * 1024) {
+        status.textContent = "Choose PEM files totaling 96 KiB or less.";
+        return;
+      }
+      loading = true;
+      updateButtons();
+      try {
+        const [certificate, rootCertificate, intermediateChain] = await Promise.all(files.map(file => file ? file.text() : ""));
+        await runCertificateAction("upload", { certificate, rootCertificate, intermediateChain, confirmed: caConfirmed.checked });
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        loading = false;
+        updateButtons();
+      }
+    }
+  });
+
+  loadDFSPs();
+}

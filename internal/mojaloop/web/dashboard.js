@@ -102,6 +102,7 @@ function busy(active) {
   vaultConfigButton.disabled = active;
   for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
   updateAdapterForm();
+  window.dispatchEvent(new Event("rasul:busy"));
 }
 
 function updateHubButtons() {

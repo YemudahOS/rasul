@@ -59,6 +59,7 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("GET /api/operation", d.operation)
 	mux.HandleFunc("POST /api/deployments", d.deploy)
 	mux.HandleFunc("POST /api/dfsps/remove", d.removeAdapter)
+	mux.HandleFunc("POST /api/dfsps/certificates", d.dfspCertificates)
 	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
 	mux.HandleFunc("GET /api/browser-access", d.browserAccess)
 	mux.HandleFunc("GET /api/hub/participants", d.hubParticipants)

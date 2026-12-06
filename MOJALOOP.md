@@ -329,6 +329,24 @@ and create `pods/portforward`.
 
 ## 5. Deploy a sandbox DFSP
 
+In **DFSP certificates**, select the participant from Connection Manager and
+choose **Simulator** or **Real DFSP**. If Connection Manager enforces API
+authentication, enter an operator bearer token and refresh the list.
+
+- **Simulator** uses the dedicated `rasul-dfsp-sandbox` Vault PKI engine.
+  Confirm the participant runs on the sandbox Hub and enter a Vault
+  administrator token to prepare the issuer and sign the CSR. Rasul reuses
+  the current enrollment, registers the public trust chain, and validates
+  the client certificate through MCM. The generated certificate covers the
+  simulator adapter’s internal service name and is valid for up to seven days.
+- **Real DFSP** lets you download the current CSR and upload the signed client
+  certificate and approved CA chain. Rasul verifies the signature chain,
+  validity dates, client usage, and CSR match before submitting the files.
+
+Select **Onboard DFSP** after validation to publish the certificate bundle and
+IP whitelist through MCM. Register and activate the corresponding participant
+in the Hub ledger before using **Deploy adapter**.
+
 1. In Connection Manager, create a DFSP. Use 2–30 lowercase letters or digits
    and a currency already configured on the Hub. Add the DFSP CA and complete
    its outbound TLS client certificate enrollment before selecting **Onboard**.

@@ -7,6 +7,7 @@
   <link rel="stylesheet" href="/styles.css">
   <script src="/dashboard.js" defer></script>
   <script src="/forwards.js" defer></script>
+  <script src="/dfsp-certificates.js" defer></script>
 </head>
 <body>
   <header class="top">
@@ -86,6 +87,7 @@
           </label>
           <button class="primary" type="submit" disabled>Deploy adapter</button>
         </form>
+        <p class="hint"><a href="#dfsp-certificates-title">Manage DFSP certificates</a></p>
       </section>
     </div>
     <section class="panel releases" aria-labelledby="access-title">
@@ -253,6 +255,55 @@
           </div>
         </form>
       </dialog>
+    </section>
+    <section class="panel releases" aria-labelledby="dfsp-certificates-title">
+      <h2 id="dfsp-certificates-title">DFSP certificates</h2>
+      <form id="dfsp-certificates">
+        <div class="grid">
+          <div>
+            <label for="certificate-dfsp">Connection Manager DFSP</label>
+            <select id="certificate-dfsp" disabled><option value="">Select a DFSP</option></select>
+          </div>
+          <div>
+            <label for="certificate-mode">Certificate path</label>
+            <select id="certificate-mode">
+              <option value="">Select a path</option>
+              <option value="sign">Simulator</option>
+              <option value="upload">Real DFSP</option>
+            </select>
+          </div>
+        </div>
+        <details class="hint">
+          <summary>Connection Manager API authentication</summary>
+          <label for="certificate-mcm-token">MCM bearer token (when required)</label>
+          <input id="certificate-mcm-token" type="password" autocomplete="off">
+        </details>
+        <div class="hub-actions">
+          <button class="secondary small" type="button" id="certificate-refresh">Refresh DFSPs</button>
+          <button class="secondary small" type="button" id="certificate-create-csr" disabled>Generate CSR</button>
+          <button class="secondary small" type="button" id="certificate-download-csr" disabled>Download CSR</button>
+        </div>
+        <p class="hint" id="certificate-status" role="status">Loading DFSPs…</p>
+        <div id="certificate-simulator" hidden>
+          <label for="certificate-vault-token">Vault administrator token</label>
+          <input id="certificate-vault-token" type="password" autocomplete="off">
+          <p class="hint">Rasul uses a dedicated Vault sandbox issuer to sign the CSR for the simulator adapter’s internal DNS name.</p>
+          <label class="check"><input id="certificate-confirm-simulator" type="checkbox"> This DFSP is a simulator on the sandbox Hub</label>
+        </div>
+        <div id="certificate-real" hidden>
+          <label for="certificate-leaf-file">Signed TLS client certificate (PEM)</label>
+          <input id="certificate-leaf-file" type="file" accept=".pem,.crt,.cer">
+          <label for="certificate-root-file">Root CA (PEM, required if no CA is registered)</label>
+          <input id="certificate-root-file" type="file" accept=".pem,.crt,.cer">
+          <label for="certificate-chain-file">Intermediate chain (PEM, optional)</label>
+          <input id="certificate-chain-file" type="file" accept=".pem,.crt,.cer">
+          <label class="check"><input id="certificate-confirm-ca" type="checkbox"> I verified the issuer is approved for this DFSP</label>
+        </div>
+        <div class="hub-actions">
+          <button class="primary" type="submit" id="certificate-apply" hidden disabled>Sign simulator certificate</button>
+          <button class="secondary" type="button" id="certificate-onboard" disabled>Onboard DFSP</button>
+        </div>
+      </form>
     </section>
     <section class="panel releases" aria-labelledby="adapters-title">
       <div class="section-head">

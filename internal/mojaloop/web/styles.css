@@ -73,6 +73,9 @@ button:disabled { opacity: .55; cursor: default; }
 .setup-dialog h3 { margin: 0; }
 .setup-dialog textarea, .setup-dialog input[type=url], .setup-dialog input[type=password], #vault-config-form input { display: block; width: 100%; margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font: .85rem ui-monospace, monospace; }
 .setup-dialog textarea { resize: vertical; }
+#dfsp-certificates details { margin-top: 12px; }
+#dfsp-certificates details label { display: block; margin-top: 9px; }
+#dfsp-certificates input[type=password], #dfsp-certificates input[type=file] { display: block; width: 100%; margin: 8px 0 12px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
 .table-wrap { overflow: auto; }
 table { width: 100%; border-collapse: collapse; margin-top: 12px; text-align: left; white-space: nowrap; }
 th { color: var(--muted); font-size: .78rem; font-weight: 650; }
