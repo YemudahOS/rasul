@@ -6,7 +6,10 @@ let forwardPollVersion = 0;
 let browserAccess;
 let browserServices;
 let serviceCheckDue = 0;
-window.addEventListener("rasul:inventory", () => { serviceCheckDue = 0; });
+window.addEventListener("rasul:inventory", () => {
+  serviceCheckDue = 0;
+  browserAccess = undefined;
+});
 
 function showForward(panel, state, error) {
   const busy = forwardPending.has(panel.dataset.forward);

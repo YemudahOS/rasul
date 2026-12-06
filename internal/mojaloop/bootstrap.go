@@ -276,5 +276,7 @@ func (d *dashboard) setupServer(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": d.setupUnavailable})
 		return
 	}
-	d.startOperation(w, "setup", "", "Starting Ubuntu setup", d.bootstrap.apply)
+	bootstrap := *d.bootstrap
+	bootstrap.cluster = d.configuredCluster()
+	d.startOperation(w, "setup", "", "Starting Ubuntu setup", bootstrap.apply)
 }

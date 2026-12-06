@@ -50,6 +50,29 @@ for inspection. The default cluster access file is
 existing K3s installation can also use `rasul -kubeconfig /etc/rancher/k3s/k3s.yaml`.
 The numbered sections below provide the manual procedure.
 
+### Complete environment setup in Rasul
+
+Use **Complete environment setup** for an existing Hub or to run the initial
+sandbox installation in one operation. Enter the Toolkit and MCM HTTPS
+addresses. Select **Install Connection Manager if it is missing** and supply
+its Helm values when there is no server-side values file. The values still
+need to reference the database, operator identity provider, and Vault/PKI
+configured for the environment.
+
+For an existing MCM deployment, select **Configure and verify the MCM UI and
+API routes** after confirming that its HTTPS hostname is protected by operator
+authentication. Rasul routes `/api` to the MCM API service and `/` to the UI
+service, preserves the chart ingress's middleware and TLS settings, and
+checks that the API returns JSON through Traefik. The Toolkit frontend is
+configured with its HTTPS address in the same run.
+
+Selecting **Start the shared browser forward now and when Rasul restarts**
+remembers the choice. Click **Stop** to turn off that preference. Rasul saves
+the HTTPS addresses and forward preference in a private local settings file
+for the selected cluster. MCM values pasted in the setup dialog are not saved
+in that settings file. Bootstrap of external identity/PKI services and
+publishing protected Cloudflare routes still happen in those systems.
+
 ## 1. Install K3s and Helm
 
 Run these commands on the Ubuntu server. An existing cluster can skip the K3s

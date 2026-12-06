@@ -23,8 +23,33 @@
         <h2 id="setup-title">Ubuntu server setup</h2>
         <p class="hint" id="setup-help" role="status">Checking whether server setup is available…</p>
       </div>
-      <button class="primary" id="setup" type="button" aria-describedby="setup-help" disabled>Set up Mojaloop</button>
+      <div class="setup-actions">
+        <button class="primary" id="setup" type="button" aria-describedby="setup-help" disabled>Set up Mojaloop</button>
+        <button class="secondary" id="environment-setup" type="button" disabled>Complete environment setup</button>
+      </div>
     </section>
+    <dialog class="setup-dialog" id="environment-dialog" aria-labelledby="environment-title">
+      <h3 id="environment-title">Complete environment setup</h3>
+      <form id="environment-form">
+        <p class="hint" id="environment-error" role="status" hidden></p>
+        <label for="environment-toolkit">Testing Toolkit HTTPS address</label>
+        <input id="environment-toolkit" name="toolkitURL" type="url" placeholder="https://toolkit.example.com">
+        <label for="environment-mcm">Connection Manager HTTPS address</label>
+        <input id="environment-mcm" name="mcmURL" type="url" placeholder="https://mcm.example.com">
+        <label class="check"><input type="checkbox" name="installHub">Install the example Hub if it is missing (sandbox)</label>
+        <label class="check"><input type="checkbox" name="installMCM">Install Connection Manager if it is missing</label>
+        <label for="environment-values">MCM Helm values for a new installation</label>
+        <textarea name="mcmValues" id="environment-values" rows="4" spellcheck="false" placeholder="Optional if server-side values are configured"></textarea>
+        <p class="hint">Use Kubernetes Secret references for database and identity credentials.</p>
+        <label class="check"><input type="checkbox" name="mcmRoute">Configure and verify the MCM UI and API routes</label>
+        <label class="check"><input type="checkbox" name="operatorGuard">The MCM hostname is protected by operator authentication</label>
+        <label class="check"><input type="checkbox" name="keepForward">Start the shared browser forward now and when Rasul restarts</label>
+        <div class="hub-actions">
+          <button class="primary" type="submit">Run environment setup</button>
+          <button class="secondary" id="cancel-environment" type="button">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <div id="operation" role="status" aria-live="polite" hidden></div>
     <section class="panel operation-logs" id="operation-logs" aria-labelledby="operation-logs-title" hidden>
       <h2 id="operation-logs-title">Operation logs</h2>
@@ -97,7 +122,7 @@
           <button class="secondary small" type="button" data-action="stop" aria-label="Stop Connection Manager access" disabled>Stop</button>
         </div>
       </div>
-      <dialog id="mcm-config" aria-labelledby="mcm-config-title">
+      <dialog class="setup-dialog" id="mcm-config" aria-labelledby="mcm-config-title">
         <h3 id="mcm-config-title">Configure Connection Manager</h3>
         <p class="hint" id="mcm-values-help">Use Helm values for your database, identity provider, and Vault/PKI. Reference Kubernetes Secrets for credentials.</p>
         <form id="mcm-config-form">

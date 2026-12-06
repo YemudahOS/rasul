@@ -35,6 +35,8 @@ type dashboard struct {
 	publicOrigin     publicOrigin
 	mcmURL           string
 	mcmValues        string
+	environmentFile  string
+	savedEnvironment environmentSettings
 	bootstrap        *ubuntuSetup
 	setupUnavailable string
 	mu               sync.Mutex
@@ -64,6 +66,8 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/setup", d.setupStatus)
 	mux.HandleFunc("POST /api/setup", d.setupServer)
+	mux.HandleFunc("GET /api/environment-setup", d.environmentConfig)
+	mux.HandleFunc("POST /api/environment-setup", d.completeEnvironment)
 	static, _ := fs.Sub(webFiles, "web")
 	mux.Handle("GET /", http.FileServerFS(static))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -155,8 +159,9 @@ func (d *dashboard) deploy(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	target := d.configuredCluster()
 	d.startOperation(w, req.Component, req.DFSP, "Starting deployment", func(ctx context.Context, progress func(string)) error {
-		return d.cluster.setup(ctx, req, progress)
+		return target.setup(ctx, req, progress)
 	})
 }
 
@@ -184,6 +189,8 @@ func (d *dashboard) startOperation(w http.ResponseWriter, component, dfsp, messa
 	timeout := 3*d.cluster.timeout + 2*time.Minute
 	if component == "setup" {
 		timeout = 2*d.cluster.timeout + 20*time.Minute
+	} else if component == "environment" {
+		timeout = 3*d.cluster.timeout + 25*time.Minute
 	}
 	go d.run(timeout, run)
 	writeJSON(w, http.StatusAccepted, current)

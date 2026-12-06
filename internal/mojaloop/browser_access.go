@@ -8,14 +8,15 @@ import (
 )
 
 func (d *dashboard) browserAccess(w http.ResponseWriter, r *http.Request) {
+	settings := d.environment()
 	writeJSON(w, http.StatusOK, struct {
 		Proxied    bool   `json:"proxied"`
 		ToolkitURL string `json:"toolkitURL,omitempty"`
 		MCMURL     string `json:"mcmURL,omitempty"`
 	}{
 		Proxied:    strings.HasPrefix(d.requestOrigin(r), "https://"),
-		ToolkitURL: d.cluster.toolkitURL,
-		MCMURL:     d.mcmURL,
+		ToolkitURL: settings.ToolkitURL,
+		MCMURL:     settings.MCMURL,
 	})
 }
 

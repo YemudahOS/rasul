@@ -187,7 +187,14 @@ func (d *dashboard) changeForward(w http.ResponseWriter, r *http.Request) {
 		Action string `json:"action"`
 	}
 	if decodeRequest(w, r, &req) {
-		if status, ok := d.forwards.set(r.PathValue("id"), req.Action); ok {
+		id := r.PathValue("id")
+		if id == "toolkit" && req.Action == "stop" {
+			if err := d.clearAutoForward(); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the browser forward stop preference"})
+				return
+			}
+		}
+		if status, ok := d.forwards.set(id, req.Action); ok {
 			writeJSON(w, http.StatusOK, status)
 			return
 		}

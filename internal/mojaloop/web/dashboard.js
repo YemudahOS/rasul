@@ -15,6 +15,10 @@ const adapterTable = document.querySelector("#adapter-table");
 const adapterRows = document.querySelector("#adapter-rows");
 const adapterMessage = document.querySelector("#adapter-message");
 const setupButton = document.querySelector("#setup");
+const environmentButton = document.querySelector("#environment-setup");
+const environmentDialog = document.querySelector("#environment-dialog");
+const environmentForm = document.querySelector("#environment-form");
+const environmentError = document.querySelector("#environment-error");
 const setupHelp = document.querySelector("#setup-help");
 const installMCMButton = document.querySelector("#install-mcm");
 const mcmConfig = document.querySelector("#mcm-config");
@@ -54,6 +58,7 @@ function updateHubButtons() {
   const complete = backendDeployed && switchDeployed;
   const disabled = running || !releaseCheckComplete;
   setupButton.disabled = disabled || complete || !setupAvailable;
+  environmentButton.disabled = running;
   setupButton.textContent = complete ? "Mojaloop already set up" : "Set up Mojaloop";
   setupHelp.textContent = complete ? "The example backend and Hub switch are deployed." : setupReason;
   for (const button of hubButtons) {
@@ -275,6 +280,44 @@ setupButton.addEventListener("click", () => {
   if (window.confirm("Set up Mojaloop on the Ubuntu server running Rasul? This may install and start K3s, install Helm, and deploy the example backend, Hub and Testing Toolkit.")) {
     submitOperation("/api/setup", {});
   }
+});
+environmentButton.addEventListener("click", async () => {
+  if (environmentDialog.open) return;
+  environmentError.hidden = true;
+  environmentForm.reset();
+  try {
+    const settings = await request("/api/environment-setup");
+    environmentForm.elements.toolkitURL.value = settings.toolkitURL || "";
+    environmentForm.elements.mcmURL.value = settings.mcmURL || "";
+    environmentForm.elements.keepForward.checked = settings.keepForward;
+    environmentForm.elements.installHub.disabled = !settings.canInstallHub;
+  } catch (error) {
+    showOperation("failed", error.message);
+    return;
+  }
+  if (!environmentDialog.open) environmentDialog.showModal();
+});
+document.querySelector("#cancel-environment").addEventListener("click", () => environmentDialog.close());
+environmentDialog.addEventListener("close", () => { environmentForm.elements.mcmValues.value = ""; });
+environmentForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const fields = new FormData(environmentForm);
+  if (fields.has("mcmRoute") && (!fields.get("mcmURL") || !fields.has("operatorGuard"))) {
+    environmentError.textContent = "Enter the MCM HTTPS address and confirm operator authentication before configuring its routes.";
+    environmentError.hidden = false;
+    return;
+  }
+  environmentDialog.close();
+  submitOperation("/api/environment-setup", {
+    toolkitURL: fields.get("toolkitURL"),
+    mcmURL: fields.get("mcmURL"),
+    installHub: fields.has("installHub"),
+    installMCM: fields.has("installMCM"),
+    mcmValues: fields.get("mcmValues"),
+    mcmRoute: fields.has("mcmRoute"),
+    operatorGuard: fields.has("operatorGuard"),
+    keepForward: fields.has("keepForward")
+  });
 });
 installMCMButton.addEventListener("click", () => {
   if (!serverMCMValues) {

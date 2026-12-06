@@ -99,12 +99,32 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 		kubeconfig: kubeconfig, context: o.kubeContext, namespace: namespace,
 		switchRelease: switchRelease, backendRelease: backendRelease, toolkitURL: toolkit.url, timeout: o.timeout, run: runCommand,
 	}
+	settingsPath := environmentPath(home, target)
+	saved, err := readEnvironment(settingsPath)
+	if err != nil {
+		return fmt.Errorf("read environment settings: %w", err)
+	}
+	if toolkitURL != "" {
+		saved.ToolkitURL = toolkit.url
+	}
+	if mcmURL != "" {
+		saved.MCMURL = mcm.url
+	}
+	saved, err = validateEnvironment(saved, proxy)
+	if err != nil {
+		return err
+	}
 	dashboard := newDashboard(ctx, target, password)
 	dashboard.publicOrigin = proxy
 	dashboard.mcmURL = mcm.url
 	dashboard.mcmValues = mcmValues
+	dashboard.environmentFile = settingsPath
+	dashboard.savedEnvironment = saved
 	dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)
 	defer dashboard.forwards.close()
+	if saved.KeepForward {
+		dashboard.forwards.set("toolkit", "start")
+	}
 	server := &http.Server{
 		Addr: listen, Handler: dashboard.routes(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,

@@ -20,11 +20,12 @@ func (d *dashboard) configureToolkit(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid Toolkit configuration request"})
 		return
 	}
-	if d.cluster.toolkitURL == "" {
+	target := d.configuredCluster()
+	if target.toolkitURL == "" {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "start Rasul with -toolkit-url to set the Testing Toolkit HTTPS address"})
 		return
 	}
-	d.startOperation(w, "configure-toolkit", "", "Checking the Testing Toolkit frontend", d.cluster.applyToolkitURL)
+	d.startOperation(w, "configure-toolkit", "", "Checking the Testing Toolkit frontend", target.applyToolkitURL)
 }
 
 func (c cluster) applyToolkitURL(ctx context.Context, progress func(string)) error {
