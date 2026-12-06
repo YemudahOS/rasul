@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,28 @@ import (
 	"strings"
 	"testing"
 )
+
+func TestVaultProbeReportsUnavailableAsStatus(t *testing.T) {
+	const password = "test-operator-password"
+	target := cluster{run: func(_ context.Context, _ []byte, command string, args ...string) ([]byte, error) {
+		if command != "kubectl" || !slices.Contains(args, "vault-0") {
+			t.Fatalf("unexpected probe command: %s %v", command, args)
+		}
+		return nil, errors.New(`pods "vault-0" not found`)
+	}}
+	d := newDashboard(context.Background(), target, password)
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:9080/api/vault/health",
+		strings.NewReader(`{"address":"https://vault.vault.svc.cluster.local:8200"}`))
+	req.SetBasicAuth("operator", password)
+	req.Header.Set("Origin", "http://127.0.0.1:9080")
+	response := httptest.NewRecorder()
+	d.routes().ServeHTTP(response, req)
+	var report struct{ State, Detail string }
+	if err := json.Unmarshal(response.Body.Bytes(), &report); err != nil || response.Code != http.StatusOK ||
+		report.State != "Unavailable" || !strings.Contains(report.Detail, `pods "vault-0" not found`) {
+		t.Fatalf("expected Vault probe details, got HTTP %d %s", response.Code, response.Body)
+	}
+}
 
 func TestVaultStatusChecksTLSAndReadsSealedResponse(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

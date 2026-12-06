@@ -274,7 +274,8 @@ func (d *dashboard) vaultHealthCheck(w http.ResponseWriter, r *http.Request) {
 	}
 	health, err := d.cluster.checkVault(r.Context(), address, req.CASecret)
 	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		// The probe completed and its result is useful even when Vault is unreachable.
+		writeJSON(w, http.StatusOK, map[string]string{"state": "Unavailable", "detail": err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"state": health.state()})

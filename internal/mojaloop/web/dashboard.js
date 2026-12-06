@@ -72,7 +72,15 @@ async function request(path, options) {
   } catch {
     throw new Error(`The dashboard received an invalid JSON response (${status}).`);
   }
-  if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : `Dashboard request failed (${status}).`);
+  if (!response.ok) {
+    if (typeof data?.error === "string") throw new Error(data.error);
+    if (typeof data?.title === "string" || typeof data?.detail === "string") {
+      const heading = typeof data.title === "string" ? data.title : "Dashboard request failed";
+      const detail = typeof data.detail === "string" ? ` ${data.detail}` : "";
+      throw new Error(`${heading} (${status}).${detail}`);
+    }
+    throw new Error(`Dashboard request failed (${status}).`);
+  }
   return data;
 }
 
@@ -384,12 +392,12 @@ vaultCheckButton.addEventListener("click", async () => {
   vaultCheckButton.disabled = true;
   vaultHealth.textContent = "Checking Vault…";
   try {
-    const { state } = await request("/api/vault/health", {
+    const { state, detail } = await request("/api/vault/health", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ address: address.value, caSecret: vaultForm.elements.namedItem("caSecret").value })
     });
-    vaultHealth.textContent = state;
+    vaultHealth.textContent = detail ? `${state} · ${detail}` : state;
   } catch (error) {
     vaultHealth.textContent = error.message;
   } finally {
