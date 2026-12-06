@@ -285,9 +285,16 @@
         </div>
         <p class="hint" id="certificate-status" role="status">Loading DFSPs…</p>
         <div id="certificate-simulator" hidden>
-          <label for="certificate-vault-token">Vault administrator token</label>
-          <input id="certificate-vault-token" type="password" autocomplete="off">
-          <p class="hint">Rasul uses a dedicated Vault sandbox issuer to sign the CSR for the simulator adapter’s internal DNS name.</p>
+          <label for="certificate-issuer">Signing issuer</label>
+          <select id="certificate-issuer">
+            <option value="rasul">Rasul sandbox issuer</option>
+            <option value="vault">Vault sandbox issuer</option>
+          </select>
+          <div id="certificate-vault-credentials" hidden>
+            <label for="certificate-vault-token">Vault administrator token</label>
+            <input id="certificate-vault-token" type="password" autocomplete="off">
+          </div>
+          <p class="hint">The selected issuer signs the CSR for this simulator adapter’s internal DNS name.</p>
           <label class="check"><input id="certificate-confirm-simulator" type="checkbox"> This DFSP is a simulator on the sandbox Hub</label>
           <p class="hint" id="certificate-setup-help">After validation, set up the simulator to prepare its Hub ledger accounts, deploy the adapter, and connect callbacks.</p>
         </div>

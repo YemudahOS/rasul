@@ -333,12 +333,15 @@ In **DFSP certificates**, select the participant from Connection Manager and
 choose **Simulator** or **Real DFSP**. If Connection Manager enforces API
 authentication, enter an operator bearer token and refresh the list.
 
-- **Simulator** uses the dedicated `rasul-dfsp-sandbox` Vault PKI engine.
-  Confirm the participant runs on the sandbox Hub and enter a Vault
-  administrator token to prepare the issuer and sign the CSR. Rasul reuses
-  the current enrollment, registers the public trust chain, and validates
-  the client certificate through MCM. The generated certificate covers the
-  simulator adapter’s internal service name and is valid for up to seven days.
+- **Simulator** offers a **Rasul sandbox issuer** and a **Vault sandbox
+  issuer**. The Rasul issuer creates its own private CA on first use and
+  stores it with the Rasul server’s settings. Back up that CA file with the
+  same protection as a private key. The Vault issuer uses the dedicated
+  `rasul-dfsp-sandbox` PKI mount and requires a Vault administrator token.
+  Confirm the participant runs on the sandbox Hub and sign its CSR. Rasul
+  reuses the enrollment, registers the public trust chain, and validates
+  the client certificate through MCM. The certificate covers the adapter’s
+  internal service name and expires after seven days.
 - **Real DFSP** lets you download the current CSR and upload the signed client
   certificate and approved CA chain. Rasul verifies the signature chain,
   validity dates, client usage, and CSR match before submitting the files.

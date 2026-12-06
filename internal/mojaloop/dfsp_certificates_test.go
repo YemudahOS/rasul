@@ -60,7 +60,8 @@ func TestDFSPCertificateValidatesCSRAndClientUsage(t *testing.T) {
 		t.Fatalf("expected the matching simulator certificate to validate: %v", err)
 	}
 	enrollment := mcmEnrollment{CSR: current, Certificate: client, State: "CERT_SIGNED", Validation: "VALID"}
-	if sandboxEnrollmentID("MTN", trust, enrollment) != "mtn" || sandboxEnrollmentID("Orange", trust, enrollment) != "" {
+	d := &dashboard{}
+	if d.sandboxEnrollmentID("MTN", trust, enrollment) != "mtn" || d.sandboxEnrollmentID("Orange", trust, enrollment) != "" {
 		t.Fatal("sandbox enrollment did not resolve only the matching lowercase Hub ID")
 	}
 	if err := validateClientCertificate(csrPEM(caKey), client, trust); err == nil {

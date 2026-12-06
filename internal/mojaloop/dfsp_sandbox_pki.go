@@ -3,6 +3,7 @@ package mojaloop
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,33 +18,54 @@ func simulatorHost(id string) string {
 	return "dfsp-sim-" + id + "-scheme-adapter.dfsp-" + id + ".svc.cluster.local"
 }
 
-func sandboxEnrollmentID(mcmID string, ca mcmCA, enrollment mcmEnrollment) string {
+func (d *dashboard) sandboxEnrollmentID(mcmID string, ca mcmCA, enrollment mcmEnrollment) string {
 	id := strings.ToLower(mcmID)
 	if !dfspID.MatchString(id) || !isParticipantID(id) || enrollment.State != "CERT_SIGNED" || enrollment.Validation != "VALID" {
 		return ""
 	}
 	roots, err := certificatePEMs(ca.Root)
-	if err != nil || len(roots) != 1 || roots[0].Subject.CommonName != dfspSandboxCAName ||
-		validateSandboxLeaf(enrollment.CSR, enrollment.Certificate, ca, simulatorHost(id)) != nil {
+	if err != nil || len(roots) != 1 || validateSandboxLeaf(enrollment.CSR, enrollment.Certificate, ca, simulatorHost(id)) != nil {
 		return ""
 	}
-	return id
+	switch roots[0].Subject.CommonName {
+	case dfspSandboxCAName:
+		return id
+	case rasulSandboxCAName:
+		if d.vaultFile != "" {
+			local, _, err := readRasulSandboxCA(d.vaultFile + ".simulator-ca.json")
+			if err == nil && roots[0].Equal(local) {
+				return id
+			}
+		}
+	}
+	return ""
+}
+
+func simulatorCSR(raw, host string) (*x509.CertificateRequest, error) {
+	csr, err := parseDFSPCSR(raw)
+	if err != nil {
+		return nil, err
+	}
+	if csr.Subject.CommonName != "" && !strings.EqualFold(csr.Subject.CommonName, host) || len(csr.IPAddresses)+len(csr.EmailAddresses)+len(csr.URIs) != 0 {
+		return nil, errors.New("the existing CSR requests an identity outside the selected simulator service")
+	}
+	for _, name := range csr.DNSNames {
+		if !strings.EqualFold(name, host) {
+			return nil, errors.New("the existing CSR requests a DNS name outside the selected simulator service")
+		}
+	}
+	return csr, nil
 }
 
 func (d *dashboard) signSandboxDFSPCertificate(ctx context.Context, req dfspCertificateRequest, existingCA mcmCA, enrollment mcmEnrollment, progress func(string)) (mcmCA, string, error) {
 	id := strings.ToLower(req.DFSP)
 	host := simulatorHost(id)
-	csr, err := parseDFSPCSR(enrollment.CSR)
+	csr, err := simulatorCSR(enrollment.CSR, host)
 	if err != nil {
 		return mcmCA{}, "", err
 	}
-	if csr.Subject.CommonName != "" && !strings.EqualFold(csr.Subject.CommonName, host) || len(csr.IPAddresses)+len(csr.EmailAddresses)+len(csr.URIs) != 0 {
-		return mcmCA{}, "", errors.New("the existing CSR requests an identity outside the selected simulator service")
-	}
-	for _, name := range csr.DNSNames {
-		if !strings.EqualFold(name, host) {
-			return mcmCA{}, "", errors.New("the existing CSR requests a DNS name outside the selected simulator service")
-		}
+	if req.Issuer == "rasul" {
+		return d.signWithRasulSandboxCA(csr, host, existingCA, enrollment, progress)
 	}
 	admin := vaultMCMAdmin{cluster: d.cluster, token: req.VaultToken}
 	progress("Checking the dedicated Vault simulator issuer")
@@ -102,7 +124,7 @@ func validateSandboxLeaf(csr, certificate string, ca mcmCA, host string) error {
 	leaf := certs[0]
 	if leaf.Subject.CommonName != host || len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != host ||
 		len(leaf.IPAddresses)+len(leaf.EmailAddresses)+len(leaf.URIs) != 0 {
-		return errors.New("Vault issued a certificate outside the selected simulator DNS identity")
+		return errors.New("the issuer signed a certificate outside the selected simulator DNS identity")
 	}
 	return nil
 }

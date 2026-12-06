@@ -3,6 +3,7 @@
   const dfsp = form.querySelector("#certificate-dfsp");
   const mode = form.querySelector("#certificate-mode");
   const mcmToken = form.querySelector("#certificate-mcm-token");
+  const issuer = form.querySelector("#certificate-issuer");
   const vaultToken = form.querySelector("#certificate-vault-token");
   const simulatorConfirmed = form.querySelector("#certificate-confirm-simulator");
   const caConfirmed = form.querySelector("#certificate-confirm-ca");
@@ -25,8 +26,10 @@
     const blocked = loading || running;
     const simulator = mode.value === "sign";
     const real = mode.value === "upload";
+    const useVault = issuer.value === "vault";
     form.querySelector("#certificate-simulator").hidden = !simulator;
     form.querySelector("#certificate-real").hidden = !real;
+    form.querySelector("#certificate-vault-credentials").hidden = !useVault;
     dfsp.disabled = blocked || dfsp.options.length < 2;
     refresh.disabled = blocked;
     createCSR.disabled = blocked || !enrollment || Boolean(enrollment.enrollment);
@@ -41,7 +44,7 @@
       "Sign and validate the simulator certificate and set its currency in Connection Manager to enable setup.";
     submit.hidden = !mode.value;
     submit.textContent = simulator ? "Sign simulator certificate" : "Upload and validate certificate";
-    const readyToSign = simulator && simulatorConfirmed.checked && vaultToken.value.trim();
+    const readyToSign = simulator && simulatorConfirmed.checked && (!useVault || vaultToken.value.trim());
     const readyToUpload = real && caConfirmed.checked && leaf.files.length && (root.files.length || (enrollment?.caRegistered && !chain.files.length));
     submit.disabled = blocked || !enrollment || enrollment.ready || (!readyToSign && !(enrollment.csr && readyToUpload));
   }
@@ -122,6 +125,7 @@
   });
   form.addEventListener("input", updateButtons);
   form.addEventListener("change", updateButtons);
+  issuer.addEventListener("change", () => { vaultToken.value = ""; });
   createCSR.addEventListener("click", () => runCertificateAction("csr"));
   downloadCSR.addEventListener("click", () => {
     const url = URL.createObjectURL(new Blob([enrollment.csr], { type: "application/pkcs10" }));
@@ -146,9 +150,9 @@
     event.preventDefault();
     if (submit.disabled) return;
     if (mode.value === "sign") {
-      const token = vaultToken.value.trim();
+      const token = issuer.value === "vault" ? vaultToken.value.trim() : "";
       vaultToken.value = "";
-      await runCertificateAction("sign", { vaultToken: token, confirmed: simulatorConfirmed.checked });
+      await runCertificateAction("sign", { issuer: issuer.value, vaultToken: token, confirmed: simulatorConfirmed.checked });
     } else {
       const files = [leaf.files[0], root.files[0], chain.files[0]];
       if (files.reduce((total, file) => total + (file?.size || 0), 0) > 96 * 1024) {
