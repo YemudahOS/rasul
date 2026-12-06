@@ -3,6 +3,7 @@ package mojaloop
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -23,6 +24,21 @@ const (
 )
 
 var mcmNodePort = regexp.MustCompile(`(?m)^[ \t]+nodePort: \{\{ \.ports\.nodePort \}\}[ \t]*\r?\n`)
+
+func (c cluster) sandboxMCMValues(address string) string {
+	values := map[string]any{
+		"api": map[string]any{
+			"url": address, "clientUrl": address,
+			"switchId": c.switchRelease, "switchFQDN": c.switchService("ml-api-adapter-service"),
+			"openid": map[string]bool{"enabled": false},
+			"vault":  map[string]int{"signExpiryHours": 720},
+		},
+		"ui":      map[string]any{"oauth": map[string]bool{"enabled": false}},
+		"ingress": map[string]bool{"enabled": false},
+	}
+	body, _ := json.Marshal(values)
+	return string(body)
+}
 
 func (d *dashboard) installMCM(w http.ResponseWriter, r *http.Request) {
 	var request struct {

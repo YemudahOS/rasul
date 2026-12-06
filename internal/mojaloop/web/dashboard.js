@@ -30,6 +30,9 @@ const mcmDBForm = document.querySelector("#mcm-db-form");
 const mcmDBSource = document.querySelector("#mcm-db-source");
 const mcmDBPassword = document.querySelector("#mcm-db-password");
 const vaultInstallButton = document.querySelector("#open-vault-install");
+const vaultSetupButton = document.querySelector("#setup-vault-k3s");
+const vaultMCMSetupButton = document.querySelector("#open-vault-mcm-setup");
+const vaultOperatorButton = document.querySelector("#open-vault-operator");
 const vaultPrepareTLSButton = document.querySelector("#prepare-vault-tls");
 const vaultConfigButton = document.querySelector("#open-vault-config");
 const vaultInstallDialog = document.querySelector("#vault-install-dialog");
@@ -92,7 +95,10 @@ function busy(active) {
   configureToolkitButton.disabled = active || !toolkitConfigurationAvailable;
   mcmDBButton.disabled = active;
   vaultInstallButton.disabled = active || vaultInstalled;
+  vaultSetupButton.disabled = active || vaultInstalled;
   vaultPrepareTLSButton.disabled = active;
+  vaultMCMSetupButton.disabled = active;
+  vaultOperatorButton.disabled = active;
   vaultConfigButton.disabled = active;
   for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
   updateAdapterForm();
@@ -167,6 +173,7 @@ async function loadReleases() {
     switchDeployed = data.switchDeployed;
     vaultInstalled = data.releases.some(release => release.namespace === "vault" && release.name === "vault" && release.chart.startsWith("vault-") && release.status === "deployed");
     vaultInstallButton.disabled = running || vaultInstalled;
+    vaultSetupButton.disabled = running || vaultInstalled;
     vaultInstallButton.textContent = vaultInstalled ? "Vault installed" : "Install Vault";
     document.querySelector("#target").textContent = data.context + " / " + data.namespace;
     document.querySelector("#hub-version").textContent = data.hubVersion;
@@ -342,6 +349,53 @@ mcmDBForm.addEventListener("submit", event => {
   submitOperation("/api/mcm/database", { useHub, password });
 });
 vaultInstallButton.addEventListener("click", () => vaultInstallDialog.showModal());
+vaultSetupButton.addEventListener("click", () => {
+  if (window.confirm("Install private Vault on this K3s cluster with one replica, a 10 GiB local-path volume, and internal TLS?")) {
+    submitOperation("/api/vault/setup-k3s", {});
+  }
+});
+const vaultOperatorDialog = document.querySelector("#vault-operator-dialog");
+const vaultInitForm = document.querySelector("#vault-init-form");
+const vaultUnsealForm = document.querySelector("#vault-unseal-form");
+const vaultRecovery = document.querySelector("#vault-recovery");
+vaultOperatorButton.addEventListener("click", async () => {
+  if (vaultOperatorDialog.open) return;
+  vaultRecovery.hidden = true;
+  vaultOperatorDialog.showModal();
+  try {
+    vaultRecovery.hidden = !(await fetch("/api/vault/recovery", { method: "HEAD" })).ok;
+  } catch {
+    vaultRecovery.hidden = true;
+  }
+});
+vaultOperatorDialog.addEventListener("close", () => {
+  vaultInitForm.reset();
+  vaultUnsealForm.reset();
+});
+vaultInitForm.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!window.confirm("Initialize this Vault with a two-of-three unseal threshold and PGP-encrypted recovery material?")) return;
+  const values = new FormData(vaultInitForm);
+  const settings = { shares: values.getAll("shares"), root: values.get("root") };
+  vaultOperatorDialog.close();
+  submitOperation("/api/vault/initialize", settings);
+});
+vaultUnsealForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const key = new FormData(vaultUnsealForm).get("key").trim();
+  vaultOperatorDialog.close();
+  submitOperation("/api/vault/unseal", { key });
+});
+const vaultMCMSetupDialog = document.querySelector("#vault-mcm-setup-dialog");
+const vaultMCMSetupForm = document.querySelector("#vault-mcm-setup-form");
+vaultMCMSetupButton.addEventListener("click", () => vaultMCMSetupDialog.showModal());
+vaultMCMSetupDialog.addEventListener("close", () => vaultMCMSetupForm.reset());
+vaultMCMSetupForm.addEventListener("submit", event => {
+  event.preventDefault();
+  const settings = Object.fromEntries(new FormData(vaultMCMSetupForm));
+  vaultMCMSetupDialog.close();
+  submitOperation("/api/vault/setup-mcm", settings);
+});
 vaultPrepareTLSButton.addEventListener("click", () => {
   if (window.confirm("Prepare the internal Vault HTTPS certificate for this K3s cluster? Existing Secrets are reused if they match.")) {
     submitOperation("/api/vault/prepare-k3s-tls", {});
@@ -439,7 +493,18 @@ environmentButton.addEventListener("click", async () => {
   if (!environmentDialog.open) environmentDialog.showModal();
 });
 document.querySelector("#cancel-environment").addEventListener("click", () => environmentDialog.close());
-environmentDialog.addEventListener("close", () => { environmentForm.elements.mcmValues.value = ""; });
+environmentDialog.addEventListener("close", () => {
+  environmentForm.elements.mcmValues.value = "";
+  environmentForm.elements.mcmValues.disabled = false;
+});
+environmentForm.elements.sandboxMCM.addEventListener("change", event => {
+  const sandbox = event.target.checked;
+  environmentForm.elements.mcmValues.disabled = sandbox;
+  if (sandbox) {
+    environmentForm.elements.installMCM.checked = true;
+    environmentForm.elements.mcmRoute.checked = true;
+  }
+});
 environmentForm.addEventListener("submit", event => {
   event.preventDefault();
   const fields = new FormData(environmentForm);
@@ -454,7 +519,8 @@ environmentForm.addEventListener("submit", event => {
     mcmURL: fields.get("mcmURL"),
     installHub: fields.has("installHub"),
     installMCM: fields.has("installMCM"),
-    mcmValues: fields.get("mcmValues"),
+    sandboxMCM: fields.has("sandboxMCM"),
+    mcmValues: fields.get("mcmValues") || "",
     mcmRoute: fields.has("mcmRoute"),
     operatorGuard: fields.has("operatorGuard"),
     keepForward: fields.has("keepForward")

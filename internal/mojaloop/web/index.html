@@ -38,6 +38,7 @@
         <input id="environment-mcm" name="mcmURL" type="url" placeholder="https://mcm.example.com">
         <label class="check"><input type="checkbox" name="installHub">Install the example Hub if it is missing (sandbox)</label>
         <label class="check"><input type="checkbox" name="installMCM">Install Connection Manager if it is missing</label>
+        <label class="check"><input type="checkbox" name="sandboxMCM">Use sandbox MCM settings with Hub MySQL and the configured Vault</label>
         <label for="environment-values">MCM Helm values for a new installation</label>
         <textarea name="mcmValues" id="environment-values" rows="4" spellcheck="false" placeholder="Optional if server-side values are configured"></textarea>
         <p class="hint">Use Kubernetes Secret references for database and identity credentials.</p>
@@ -164,8 +165,11 @@
       <h2 id="vault-title">Vault</h2>
       <p class="hint" id="vault-summary" role="status">Install a private Vault service or connect MCM to an existing one.</p>
       <div class="hub-actions">
+        <button class="primary" id="setup-vault-k3s" type="button" disabled>Set up Vault on K3s</button>
         <button class="secondary" id="prepare-vault-tls" type="button" disabled>Prepare K3s TLS</button>
         <button class="secondary" id="open-vault-install" type="button" disabled>Install Vault</button>
+        <button class="secondary" id="open-vault-operator" type="button" disabled>Initialize or unseal Vault</button>
+        <button class="secondary" id="open-vault-mcm-setup" type="button" disabled>Set up MCM in Vault</button>
         <button class="secondary" id="open-vault-config" type="button" disabled>Configure MCM Vault</button>
       </div>
       <dialog class="setup-dialog" id="vault-install-dialog" aria-labelledby="vault-install-title">
@@ -180,6 +184,47 @@
             <button class="secondary" type="button" data-close-vault>Cancel</button>
           </div>
           <p class="hint" id="vault-install-status" role="status"></p>
+        </form>
+      </dialog>
+      <dialog class="setup-dialog" id="vault-operator-dialog" aria-labelledby="vault-operator-title">
+        <h3 id="vault-operator-title">Initialize or unseal Vault</h3>
+        <details>
+          <summary>Initialize a new Vault</summary>
+          <p class="hint">Vault encrypts three unseal shares and requires two to unseal. Enter binary public PGP exports encoded as base64. Keep the private keys with the custodians.</p>
+          <form id="vault-init-form">
+            <label for="vault-share-one">First custodian public key</label>
+            <textarea name="shares" id="vault-share-one" rows="2" required spellcheck="false"></textarea>
+            <label for="vault-share-two">Second custodian public key</label>
+            <textarea name="shares" id="vault-share-two" rows="2" required spellcheck="false"></textarea>
+            <label for="vault-share-three">Third custodian public key</label>
+            <textarea name="shares" id="vault-share-three" rows="2" required spellcheck="false"></textarea>
+            <label for="vault-init-root">Administrator public key</label>
+            <textarea name="root" id="vault-init-root" rows="2" required spellcheck="false"></textarea>
+            <button class="secondary" type="submit">Initialize Vault</button>
+          </form>
+        </details>
+        <p><a id="vault-recovery" href="/api/vault/recovery" hidden>Download encrypted Vault recovery material</a></p>
+        <form id="vault-unseal-form">
+          <label for="vault-unseal-key">Decrypted unseal share</label>
+          <input id="vault-unseal-key" name="key" type="password" maxlength="256" autocomplete="off" required>
+          <div class="hub-actions">
+            <button class="primary" type="submit">Submit share</button>
+            <button class="secondary" type="button" data-close-vault>Close</button>
+          </div>
+        </form>
+      </dialog>
+      <dialog class="setup-dialog" id="vault-mcm-setup-dialog" aria-labelledby="vault-mcm-setup-title">
+        <h3 id="vault-mcm-setup-title">Set up MCM in Vault</h3>
+        <p class="hint">Set up the Kubernetes role, secrets mounts and certificate issuers in an unsealed K3s Vault. Existing issuers and certificate roles are reused.</p>
+        <form id="vault-mcm-setup-form">
+          <label for="vault-mcm-domain">Allowed certificate domain</label>
+          <input id="vault-mcm-domain" name="domain" placeholder="mojaloop.example.com" maxlength="253" required>
+          <label for="vault-mcm-token">Vault administrator token</label>
+          <input id="vault-mcm-token" name="token" type="password" maxlength="512" autocomplete="off" required>
+          <div class="hub-actions">
+            <button class="primary" type="submit">Set up and connect MCM</button>
+            <button class="secondary" type="button" data-close-vault>Cancel</button>
+          </div>
         </form>
       </dialog>
       <dialog class="setup-dialog" id="vault-config-dialog" aria-labelledby="vault-config-title">

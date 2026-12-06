@@ -39,6 +39,31 @@ func TestVaultProbeReportsUnavailableAsStatus(t *testing.T) {
 	}
 }
 
+func TestVaultProbeReportsContainerStartupFailure(t *testing.T) {
+	for _, item := range []struct{ pod, detail string }{
+		{`{"conditions":[{"type":"PodScheduled","status":"False","message":"pod has unbound persistent volumes"}]}`, "unbound persistent volumes"},
+		{`{"containerStatuses":[{"name":"vault","state":{"waiting":{"reason":"ImagePullBackOff","message":"image pull failed"}}}]}`, "ImagePullBackOff"},
+		{`{"containerStatuses":[{"name":"vault","state":{"waiting":{"reason":"CrashLoopBackOff"}},"lastState":{"terminated":{"exitCode":1}}}]}`, "CrashLoopBackOff). Previous exit code 1"},
+		{`{"phase":"Running","containerStatuses":[{"name":"vault","state":{"running":{}}}]}`, "unable to upgrade connection"},
+	} {
+		t.Run(item.detail, func(t *testing.T) {
+			target := cluster{run: func(_ context.Context, _ []byte, command string, args ...string) ([]byte, error) {
+				if command != "kubectl" || !slices.Contains(args, vaultPodName) {
+					t.Fatalf("unexpected command: %s %v", command, args)
+				}
+				if slices.Contains(args, "exec") {
+					return nil, errors.New(`unable to upgrade connection: container not found ("vault")`)
+				}
+				return []byte(`{"status":` + item.pod + `}`), nil
+			}}
+			_, err := target.checkVault(context.Background(), defaultVaultSettings().Address, "")
+			if err == nil || !strings.Contains(err.Error(), item.detail) {
+				t.Fatalf("probe returned %v, want %q", err, item.detail)
+			}
+		})
+	}
+}
+
 func TestVaultStatusChecksTLSAndReadsSealedResponse(t *testing.T) {
 	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/sys/health" || r.Header.Get("Authorization") != "" {
@@ -154,5 +179,46 @@ func TestPrepareK3sVaultTLSCreatesAndReusesSecrets(t *testing.T) {
 	combined := append(slices.Clone(trust["ca.crt"]), listener["tls.key"]...)
 	if string(vaultPublicTrustBundle(combined)) != string(trust["ca.crt"]) {
 		t.Fatal("the public trust bundle must discard private key blocks")
+	}
+}
+
+func TestVaultOperatorAcceptsOnlyEncryptedRecoveryOutput(t *testing.T) {
+	ciphertext := base64.StdEncoding.EncodeToString([]byte{0xc1, 1, 0})
+	record := encryptedVaultInitialization{Shares: []string{ciphertext, ciphertext, ciphertext}, Token: ciphertext}
+	if !validEncryptedVaultInitialization(record) {
+		t.Fatal("rejected output with PGP-encrypted packets")
+	}
+	record.Token = "hvs.fakeRootToken"
+	if validEncryptedVaultInitialization(record) {
+		t.Fatal("accepted a plaintext root token")
+	}
+}
+
+func TestVaultMCMSetupRecognizesEmptyAndExistingIssuers(t *testing.T) {
+	for _, expected := range []bool{false, true} {
+		var commands int
+		target := cluster{run: func(_ context.Context, input []byte, _ string, args ...string) ([]byte, error) {
+			commands++
+			if string(input) != "temporary-token\n" || slices.Contains(args, "temporary-token") {
+				t.Fatal("Vault token must be sent through stdin")
+			}
+			switch args[len(args)-1] {
+			case "pki/issuers":
+				if expected {
+					return []byte(`["existing-issuer"]`), nil
+				}
+				return nil, errors.New("No value found at pki/issuers")
+			case "pki/issuer/default":
+				return []byte(`{"data":{"issuer_id":"existing-issuer"}}`), nil
+			default:
+				t.Fatalf("unexpected Vault command: %v", args)
+				return nil, nil
+			}
+		}}
+		admin := vaultMCMAdmin{cluster: target, token: "temporary-token"}
+		found, err := admin.hasDefaultIssuer(context.Background(), "pki")
+		if err != nil || found != expected || (!found && commands != 1) {
+			t.Fatalf("got %t after %d commands, error %v", found, commands, err)
+		}
 	}
 }

@@ -124,6 +124,7 @@ type environmentRequest struct {
 	environmentSettings
 	InstallHub    bool   `json:"installHub"`
 	InstallMCM    bool   `json:"installMCM"`
+	SandboxMCM    bool   `json:"sandboxMCM"`
 	MCMValues     string `json:"mcmValues"`
 	MCMRoute      bool   `json:"mcmRoute"`
 	OperatorGuard bool   `json:"operatorGuard"`
@@ -152,6 +153,9 @@ func (d *dashboard) completeEnvironment(w http.ResponseWriter, r *http.Request) 
 	}
 	if err == nil && req.MCMRoute && (settings.MCMURL == "" || !req.OperatorGuard) {
 		err = errors.New("provide an HTTPS Connection Manager address and confirm its operator access is protected before configuring ingress")
+	}
+	if err == nil && req.SandboxMCM && (!req.InstallMCM || settings.MCMURL == "" || !req.MCMRoute || !req.OperatorGuard || strings.TrimSpace(req.MCMValues) != "") {
+		err = errors.New("sandbox MCM requires its protected HTTPS route and uses the dashboard’s built-in Helm values")
 	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
@@ -192,7 +196,7 @@ func (d *dashboard) applyEnvironment(ctx context.Context, req environmentRequest
 		}
 	}
 	if req.InstallMCM {
-		if err := d.ensureEnvironmentMCM(ctx, target, req.MCMValues, progress); err != nil {
+		if err := d.ensureEnvironmentMCM(ctx, target, req, progress); err != nil {
 			return err
 		}
 	}
@@ -221,7 +225,7 @@ func (d *dashboard) applyEnvironment(ctx context.Context, req environmentRequest
 	return nil
 }
 
-func (d *dashboard) ensureEnvironmentMCM(ctx context.Context, target cluster, values string, progress func(string)) error {
+func (d *dashboard) ensureEnvironmentMCM(ctx context.Context, target cluster, req environmentRequest, progress func(string)) error {
 	releases, err := target.releases(ctx, mcmNamespace)
 	if err != nil {
 		return err
@@ -234,8 +238,24 @@ func (d *dashboard) ensureEnvironmentMCM(ctx context.Context, target cluster, va
 		progress("Connection Manager release already deployed")
 		return nil
 	}
-	if strings.TrimSpace(values) != "" {
-		return target.setupMCMWithValues(ctx, values, progress)
+	if req.SandboxMCM {
+		if target.vault.Address == "" {
+			return errors.New("complete Set up MCM in Vault before installing Connection Manager with sandbox settings")
+		}
+		health, err := target.checkVault(ctx, target.vault.Address, target.vault.CASecret)
+		if err != nil {
+			return err
+		}
+		if health.state() != "Unsealed" && health.state() != "Unsealed standby" {
+			return errors.New("unseal Vault before installing Connection Manager")
+		}
+		if err := target.setupMCMDatabase(ctx, true, "", progress); err != nil {
+			return err
+		}
+		return target.setupMCMWithValues(ctx, target.sandboxMCMValues(req.MCMURL), progress)
+	}
+	if strings.TrimSpace(req.MCMValues) != "" {
+		return target.setupMCMWithValues(ctx, req.MCMValues, progress)
 	}
 	path, err := d.mcmValuesPath()
 	if err != nil {

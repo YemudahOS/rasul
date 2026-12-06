@@ -25,6 +25,8 @@ const (
 	vaultVersion   = "0.34.1"
 	vaultRepo      = "https://helm.releases.hashicorp.com"
 	vaultCAMount   = "/var/run/rasul/vault-ca"
+	vaultPodName   = "vault-0"
+	vaultContainer = "vault"
 )
 
 var vaultName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
@@ -157,6 +159,8 @@ type vaultHealth struct {
 	Initialized *bool `json:"initialized"`
 	Sealed      *bool `json:"sealed"`
 	Standby     bool  `json:"standby"`
+	Progress    int   `json:"progress"`
+	Threshold   int   `json:"t"`
 }
 
 func (v vaultHealth) state() string {
@@ -211,15 +215,27 @@ func (c cluster) checkVault(ctx context.Context, address, caSecret string) (vaul
 	if host == "vault.vault.svc" || host == "vault.vault.svc.cluster.local" ||
 		host == "vault-active.vault.svc" || host == "vault-active.vault.svc.cluster.local" {
 		args := []string{"--namespace", vaultNamespace, "exec"}
-		caFile := ""
+		useBundle := ""
 		if len(bundle) != 0 {
 			args = append(args, "-i")
-			caFile = "/dev/stdin"
+			useBundle = "yes"
 		}
-		out, err := c.kubectl(ctx, bundle, append(args, "vault-0", "--", "sh", "-c",
-			`export VAULT_ADDR="$1" VAULT_SKIP_VERIFY=false; if [ -n "$2" ]; then export VAULT_CACERT="$2"; fi; vault status -format=json; code=$?; [ "$code" -eq 0 ] || [ "$code" -eq 2 ]`,
-			"vault-status", address, caFile)...)
+		const statusScript = `export VAULT_ADDR="$1" VAULT_SKIP_VERIFY=false
+if [ -n "$2" ]; then
+  caFile="$(mktemp)" || exit 1
+  trap 'rm -f "$caFile"' EXIT
+  cat > "$caFile" || exit 1
+  export VAULT_CACERT="$caFile"
+fi
+vault status -format=json
+code=$?
+[ "$code" -eq 0 ] || [ "$code" -eq 2 ]`
+		out, err := c.kubectl(ctx, bundle, append(args, vaultPodName, "--container", vaultContainer, "--", "sh", "-c",
+			statusScript, "vault-status", address, useBundle)...)
 		if err != nil {
+			if state := c.vaultPodStartup(ctx); state != "" {
+				return health, errors.New(state)
+			}
 			return health, fmt.Errorf("check Vault from its Kubernetes pod: %w", err)
 		}
 		if err := json.Unmarshal(out, &health); err != nil || health.Initialized == nil || health.Sealed == nil {
@@ -244,8 +260,17 @@ func (c cluster) checkVault(ctx context.Context, address, caSecret string) (vaul
 	return health, nil
 }
 
-func (d *dashboard) vaultConfiguration(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, d.vaultConfigurationSnapshot())
+func (d *dashboard) vaultConfiguration(w http.ResponseWriter, r *http.Request) {
+	settings := d.vaultConfigurationSnapshot()
+	if settings.CASecret == "" && settings.Address == defaultVaultSettings().Address && d.cluster.run != nil {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		out, err := d.cluster.kubectl(ctx, nil, "--namespace", mcmNamespace, "get", "secret", mcmVaultTrustSecret, "--ignore-not-found", "-o", "name")
+		if err == nil && strings.TrimSpace(string(out)) == "secret/"+mcmVaultTrustSecret {
+			settings.CASecret = mcmVaultTrustSecret
+		}
+	}
+	writeJSON(w, http.StatusOK, settings)
 }
 
 func (d *dashboard) vaultConfigurationSnapshot() vaultSettings {
@@ -304,29 +329,33 @@ func (d *dashboard) connectMCMVault(w http.ResponseWriter, r *http.Request) {
 		if health.state() != "Unsealed" && health.state() != "Unsealed standby" {
 			return fmt.Errorf("Vault must be initialized and unsealed before connecting MCM (status: %s)", health.state())
 		}
-		services, err := d.cluster.serviceNames(ctx, mcmNamespace, mcmFullName+"-api", mcmLegacySvc)
-		if err != nil {
+		return d.connectConfiguredMCM(ctx, cfg, progress)
+	})
+}
+
+func (d *dashboard) connectConfiguredMCM(ctx context.Context, cfg vaultSettings, progress func(string)) error {
+	services, err := d.cluster.serviceNames(ctx, mcmNamespace, mcmFullName+"-api", mcmLegacySvc)
+	if err != nil {
+		return err
+	}
+	if services[mcmLegacySvc] && !services[mcmFullName+"-api"] {
+		return errors.New("the existing legacy MCM release needs its Vault configuration updated through its deployment values")
+	}
+	if services[mcmFullName+"-api"] {
+		if err := d.cluster.applyMCMVault(ctx, cfg, progress); err != nil {
 			return err
 		}
-		if services[mcmLegacySvc] && !services[mcmFullName+"-api"] {
-			return errors.New("the existing legacy MCM release needs its Vault configuration updated through its deployment values")
-		}
-		if services[mcmFullName+"-api"] {
-			if err := d.cluster.applyMCMVault(ctx, cfg, progress); err != nil {
-				return err
-			}
-			progress("Connection Manager responds with the configured Vault endpoint")
-		} else {
-			progress("Saving Vault settings for the next Connection Manager installation")
-		}
-		if err := writeSettings(d.vaultFile, cfg); err != nil {
-			return fmt.Errorf("save Vault connection settings: %w", err)
-		}
-		d.mu.Lock()
-		d.vaultSettings = cfg
-		d.mu.Unlock()
-		return nil
-	})
+		progress("Connection Manager responds with the configured Vault endpoint")
+	} else {
+		progress("Saving Vault settings for the next Connection Manager installation")
+	}
+	if err := writeSettings(d.vaultFile, cfg); err != nil {
+		return fmt.Errorf("save Vault connection settings: %w", err)
+	}
+	d.mu.Lock()
+	d.vaultSettings = cfg
+	d.mu.Unlock()
+	return nil
 }
 
 func (c cluster) applyMCMVault(ctx context.Context, cfg vaultSettings, progress func(string)) error {
@@ -345,7 +374,7 @@ func (c cluster) applyMCMVault(ctx context.Context, cfg vaultSettings, progress 
 	defer cancel()
 	for {
 		_, err := c.kubectl(wait, nil, append(args, "exec", deployment, "--container", "connection-manager-api", "--",
-			"node", "-e", `fetch('http://127.0.0.1:3001/api/dfsps',{signal:AbortSignal.timeout(3000)}).then(async r=>{if(r.status===401||r.status===403)return;if(!r.ok||!Array.isArray(await r.json()))process.exitCode=1}).catch(()=>{process.exitCode=1})`)...)
+			"node", "-e", `Promise.all(['/api/dfsps','/api/dfsps/endpoints/unprocessed'].map(async path=>{const r=await fetch('http://127.0.0.1:3001'+path,{signal:AbortSignal.timeout(3000)});if(r.status===401||r.status===403)return;if(!r.ok||!Array.isArray(await r.json()))process.exitCode=1})).catch(()=>{process.exitCode=1})`)...)
 		if err == nil {
 			return nil
 		}
@@ -387,6 +416,53 @@ func (d *dashboard) installVault(w http.ResponseWriter, r *http.Request) {
 	d.startOperation(w, "vault-install", "", "Checking the Vault Helm release", func(ctx context.Context, progress func(string)) error {
 		return d.cluster.setupVault(ctx, req.Values, progress)
 	})
+}
+
+func (d *dashboard) setupK3sVault(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if !decodeRequest(w, r, &req) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid K3s Vault setup request"})
+		return
+	}
+	d.startOperation(w, "vault-install", "", "Preparing the single-node K3s Vault setup", func(ctx context.Context, progress func(string)) error {
+		if err := d.cluster.installK3sVault(ctx, progress); err != nil {
+			return err
+		}
+		return d.cluster.waitForK3sVaultStatus(ctx, progress)
+	})
+}
+
+func (c cluster) installK3sVault(ctx context.Context, progress func(string)) error {
+	example, err := webFiles.ReadFile("web/vault-k3s.yaml")
+	if err != nil {
+		return err
+	}
+	if err := c.ensureVaultK3sTLS(ctx, progress); err != nil {
+		return err
+	}
+	return c.setupVault(ctx, string(example), progress)
+}
+
+func (c cluster) waitForK3sVaultStatus(ctx context.Context, progress func(string)) error {
+	progress("Waiting for Vault to report its initialization and seal status")
+	wait, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	var lastError error
+	for {
+		health, err := c.checkVault(wait, defaultVaultSettings().Address, mcmVaultTrustSecret)
+		if err == nil {
+			progress("Vault status: " + health.state())
+			return nil
+		}
+		if wait.Err() == nil {
+			lastError = err
+		}
+		select {
+		case <-wait.Done():
+			return fmt.Errorf("Vault resources were installed but the status check timed out: %v", lastError)
+		case <-time.After(3 * time.Second):
+		}
+	}
 }
 
 func (c cluster) setupVault(ctx context.Context, values string, progress func(string)) error {

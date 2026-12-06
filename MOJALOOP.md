@@ -6,18 +6,8 @@ private sandbox.
 
 ## Set up from the dashboard
 
-1. Install a compiled Rasul binary on the Ubuntu server. Build it locally on
-   Ubuntu, or cross-compile for Linux and copy it over. For example, on a Windows
-   workstation with Go and PowerShell, build for an x86-64 Ubuntu server with
-   the following commands.
-
-   ```powershell
-   $env:GOOS = 'linux'
-   $env:GOARCH = 'amd64'
-   $env:CGO_ENABLED = '0'
-   go build -trimpath -o ./bin/rasul-linux-amd64 .
-   scp ./bin/rasul-linux-amd64 USER@SERVER:~/rasul-linux-amd64
-   ```
+1. Copy the compiled Linux Rasul binary to Ubuntu. The server needs Go only
+   if you build Rasul there. See [Build and open Rasul](#3-build-and-open-rasul).
 
 2. On the server, install and start Rasul. Use a root shell for this example,
    or start it as a user authorized to run the installation commands with
@@ -40,8 +30,17 @@ private sandbox.
    chart `16.0.0`. The Hub chart includes the Testing Toolkit. **Operation
    logs** shows stage messages and installer output as it arrives. The latest
    run's output stays visible until another run starts or Rasul restarts.
-5. Use **Browser access → Start** for the Testing Toolkit. Open Connection
-   Manager separately when it is installed, then onboard individual DFSPs.
+5. Select **Set up Vault on K3s**. In **Initialize or unseal Vault**, initialize
+   with your custodians’ public PGP keys, download the encrypted recovery
+   material, and submit the required decrypted shares.
+6. Select **Set up MCM in Vault** and enter the Vault administrator token and
+   the DNS domain for Mojaloop certificates.
+7. Open **Complete environment setup**, enter the Toolkit and protected MCM
+   HTTPS addresses, and select the sandbox MCM settings. Rasul prepares Hub
+   MySQL, installs MCM, and configures browser access through Traefik. Set up
+   any external Cloudflare routes or access policies from your Cloudflare account.
+8. Open the Testing Toolkit or Connection Manager from **Browser access**.
+   Onboard DFSPs and deploy their adapters from the dashboard.
 
 Rasul reuses an existing local K3s installation, installed Helm, and deployed
 matching releases. A conflicting kubeconfig or failed Helm release is reported
@@ -54,10 +53,10 @@ The numbered sections below provide the manual procedure.
 
 Use **Complete environment setup** for an existing Hub or to run the initial
 sandbox installation in one operation. Enter the Toolkit and MCM HTTPS
-addresses. Select **Install Connection Manager if it is missing** and supply
-its Helm values when there is no server-side values file. The values still
-need to reference the database, operator identity provider, and Vault/PKI
-configured for the environment.
+addresses. Select **Use sandbox MCM settings** after configuring Vault to use
+the example Hub MySQL and generate the MCM values in Rasul. For a custom
+installation, select **Install Connection Manager if it is missing** and
+supply Helm values for the database, operator identity provider, and Vault/PKI.
 
 For an existing MCM deployment, select **Configure and verify the MCM UI and
 API routes** after confirming that its HTTPS hostname is protected by operator
@@ -240,22 +239,38 @@ with persistent storage, a TLS listener, the mounted TLS certificate Secret,
 and your seal configuration. The install uses an internal ClusterIP service.
 Rasul records Helm progress without waiting for a new Vault to be unsealed.
 
-For one K3s node, choose **Prepare K3s TLS**, then **Install Vault → Load
-K3s example** to use the [single-node Raft values](internal/mojaloop/web/vault-k3s.yaml).
-**Prepare K3s TLS** creates the required namespaces and `vault/vault-tls` if
-needed. It generates a one-year self-signed listener certificate for
+For one K3s node, **Set up Vault on K3s** prepares TLS, installs the
+[single-node Raft profile](internal/mojaloop/web/vault-k3s.yaml), and waits for
+Vault to report its initialization and seal status. Rasul creates the required
+namespaces and `vault/vault-tls` if needed. The generated one-year certificate covers
 `vault.vault.svc.cluster.local`. Only its public trust material goes in
-`mcm-test/mcm-vault-ca`, the Secret to enter in **Configure MCM Vault**.
+`mcm-test/mcm-vault-ca`, which Rasul detects in **Configure MCM Vault**.
 Rasul reuses matching Secrets. For an existing listener certificate, supply
 `tls.crt`, `tls.key`, and `ca.crt` in `vault/vault-tls` with the same DNS SAN.
 The example's single replica and `10Gi` `local-path` volume have no failover.
 
-Initialize and unseal a new Vault through your Vault operator procedure.
-Prepare the PKI mounts and signing roles approved for your Hub. Configure a
+Use **Initialize or unseal Vault** to initialize with three distinct
+base64-encoded binary public PGP exports and a public PGP export for the
+administrator. Vault requires two shares to unseal in this profile. Download
+the encrypted recovery material and distribute it to the custodians. Each
+custodian decrypts their share privately and submits it through the dashboard.
+Download and retain the recovery file in your approved backup location.
+
+After Vault is unsealed, **Set up MCM in Vault** takes a Vault administrator
+token and the DNS domain allowed in issued certificates. It prepares the
+Kubernetes role, KV v1 and PKI mounts, and internal root and intermediate
+issuers when needed. It uses existing compatible issuers and never prints the
+administrator token. Rasul connects the existing API or saves the settings for
+a future installation. In **Complete environment setup**, select the sandbox
+MCM settings to provision the Hub MySQL database and install MCM using the
+saved Vault settings and a protected MCM HTTPS hostname.
+
+For a separately managed Vault, prepare the PKI mounts and signing roles
+approved for your Hub. Configure a
 [Vault Kubernetes auth role](https://developer.hashicorp.com/vault/docs/auth/kubernetes)
 bound to the MCM API service account (`connection-manager-api` in `mcm-test`
 by default). Give it the policy needed for the configured PKI mounts and the
-MCM KV v1 mount. Keep the Vault admin token, unseal and recovery keys, and
+MCM KV v1 mount. Retain the Vault administrator token, recovery material and
 private CA keys in your approved infrastructure.
 
 1. Open **Vault → Configure MCM Vault**. Enter the Vault HTTPS address, the
