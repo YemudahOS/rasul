@@ -143,6 +143,18 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 			return err
 		}
 	}
+	uiDeployment := filepath.Join(chart, "templates", "ui-deployment.yaml")
+	raw, err := os.ReadFile(uiDeployment)
+	if err != nil {
+		return err
+	}
+	ui, err := mcmUIAuthFlag(raw)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(uiDeployment, ui, 0600); err != nil {
+		return err
+	}
 	args := []string{action, mcmRelease, chart, "--namespace", mcmNamespace,
 		"--values", path, "--set-string", "fullnameOverride=" + mcmFullName,
 		"--wait", "--wait-for-jobs", "--hide-notes", "--timeout", c.timeout.String()}
@@ -193,5 +205,15 @@ func distinctMCMMetricsPort(raw []byte) ([]byte, error) {
 		return nil, errors.New("the metrics port does not match the pinned Connection Manager chart")
 	}
 	fixed := []byte("- name: {{ ternary \"http-metrics\" \"metrics\" (eq .ports.portName \"metrics\") }}\n      port: {{ .ports.metricsServerPort }}")
+	return bytes.Replace(raw, old, fixed, 1), nil
+}
+
+func mcmUIAuthFlag(raw []byte) ([]byte, error) {
+	old := []byte("name: AUTH_ENABLED\n              value: {{ .enabled | quote }}")
+	if bytes.Count(raw, old) != 1 {
+		return nil, errors.New("the UI authentication flag does not match the pinned Connection Manager chart")
+	}
+	// The MCM frontend compares this string to uppercase FALSE.
+	fixed := []byte("name: AUTH_ENABLED\n              value: {{ printf \"%v\" .enabled | upper | quote }}")
 	return bytes.Replace(raw, old, fixed, 1), nil
 }

@@ -64,6 +64,17 @@ func TestMCMMetricsPortAndFailedReleaseRetry(t *testing.T) {
 	}
 }
 
+func TestMCMUIAuthFlagMatchesFrontendContract(t *testing.T) {
+	raw := []byte("            - name: AUTH_ENABLED\n              value: {{ .enabled | quote }}\n")
+	patched, err := mcmUIAuthFlag(raw)
+	if err != nil || !strings.Contains(string(patched), `printf "%v" .enabled | upper | quote`) {
+		t.Fatalf("unexpected auth flag template: %s, %v", patched, err)
+	}
+	if _, err := mcmUIAuthFlag([]byte("unexpected")); err == nil {
+		t.Fatal("accepted a UI template without the pinned auth flag")
+	}
+}
+
 func TestBrowserServicesAndMCMInstallState(t *testing.T) {
 	const password = "sandbox-operator-password"
 	c := cluster{namespace: "mojaloop", switchRelease: "switch"}
