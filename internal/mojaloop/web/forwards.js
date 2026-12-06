@@ -39,6 +39,7 @@ function showForward(panel, state, error) {
 function showBrowserServices() {
   const toolkitHelp = document.querySelector("#toolkit-status");
   const mcmHelp = document.querySelector("#mcm-install-help");
+  allowToolkitConfiguration(browserServices.toolkit === "installed" && Boolean(browserAccess.toolkitURL));
   if (browserServices.toolkit === "missing") {
     toolkitHelp.textContent = "Toolkit services are missing from the configured Hub namespace.";
   } else if (browserServices.toolkit === "installed") {

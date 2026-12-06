@@ -20,7 +20,7 @@ func TestBrowserAccessOnProxiedDashboard(t *testing.T) {
 	}
 	d := newDashboard(context.Background(), target, password)
 	d.publicOrigin, _ = parsePublicOrigin("https://rasul.example.com")
-	d.toolkitURL = "https://toolkit.example.com"
+	d.cluster.toolkitURL = "https://toolkit.example.com"
 	handler := d.routes()
 	for _, tc := range []struct {
 		path, want string

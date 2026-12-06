@@ -171,10 +171,15 @@ published route for the Testing Toolkit. For example, route
 and set its HTTP Host Header to `testing-toolkit.local` so Traefik selects the
 Toolkit ingress. Start the shared forward from Rasul.
 
-The Toolkit frontend also needs to call that same public origin. For chart
-`16.0.0`, set the following in the Hub release's Helm values, using the actual
-Toolkit HTTPS hostname, and apply the change through the release's existing
-deployment workflow.
+Start Rasul with `-toolkit-url https://toolkit.example.com` alongside its
+existing `-public-url`. New Hub installs set the Toolkit frontend's API URL
+from that flag. For an existing Toolkit, click **Apply Toolkit HTTPS address**
+in **Browser access**. Rasul updates the frontend ConfigMap and waits for its
+rollout. This change affects the Toolkit frontend; it does not run a Hub Helm
+upgrade.
+
+If you maintain the existing Hub through Helm or GitOps, record the same
+address in the release's Helm values to preserve it on subsequent upgrades.
 
 ```yaml
 ml-testing-toolkit:
@@ -183,9 +188,8 @@ ml-testing-toolkit:
       API_BASE_URL: https://toolkit.example.com
 ```
 
-Start Rasul with `-toolkit-url https://toolkit.example.com` alongside its
-existing `-public-url` so it shows the remote link. The dashboard distinguishes
-missing Toolkit services from installed services awaiting an HTTPS route.
+The dashboard distinguishes missing Toolkit services from installed services
+awaiting an HTTPS route.
 
 ### Install Connection Manager
 

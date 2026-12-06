@@ -33,7 +33,6 @@ type dashboard struct {
 	password         [32]byte
 	forwards         *forwardManager
 	publicOrigin     publicOrigin
-	toolkitURL       string
 	mcmURL           string
 	mcmValues        string
 	bootstrap        *ubuntuSetup
@@ -60,6 +59,7 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("GET /api/browser-access", d.browserAccess)
 	mux.HandleFunc("GET /api/hub/participants", d.hubParticipants)
 	mux.HandleFunc("GET /api/browser-services", d.browserServices)
+	mux.HandleFunc("POST /api/toolkit/configure", d.configureToolkit)
 	mux.HandleFunc("POST /api/mcm/install", d.installMCM)
 	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/setup", d.setupStatus)

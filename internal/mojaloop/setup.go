@@ -74,6 +74,7 @@ func subprocess(ctx context.Context, program string, args ...string) *exec.Cmd {
 
 type cluster struct {
 	kubeconfig, context, namespace, switchRelease, backendRelease string
+	toolkitURL                                                    string
 	timeout                                                       time.Duration
 	run                                                           commandRunner
 }
@@ -191,6 +192,9 @@ func (c cluster) setup(ctx context.Context, req deploymentRequest, progress func
 		values, err = hubValues(raw)
 		if err != nil {
 			return err
+		}
+		if c.toolkitURL != "" {
+			values = append(values, toolkitValues(c.toolkitURL))
 		}
 	}
 	progress("Installing " + name + " and waiting for Kubernetes")

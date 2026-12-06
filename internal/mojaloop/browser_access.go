@@ -15,7 +15,7 @@ func (d *dashboard) browserAccess(w http.ResponseWriter, r *http.Request) {
 		MCMInstall bool   `json:"mcmInstall"`
 	}{
 		Proxied:    strings.HasPrefix(d.requestOrigin(r), "https://"),
-		ToolkitURL: d.toolkitURL,
+		ToolkitURL: d.cluster.toolkitURL,
 		MCMURL:     d.mcmURL,
 		MCMInstall: d.mcmValues != "",
 	})

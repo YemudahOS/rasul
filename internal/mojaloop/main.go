@@ -100,11 +100,10 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	}
 	target := cluster{
 		kubeconfig: kubeconfig, context: o.kubeContext, namespace: namespace,
-		switchRelease: switchRelease, backendRelease: backendRelease, timeout: o.timeout, run: runCommand,
+		switchRelease: switchRelease, backendRelease: backendRelease, toolkitURL: toolkit.url, timeout: o.timeout, run: runCommand,
 	}
 	dashboard := newDashboard(ctx, target, password)
 	dashboard.publicOrigin = proxy
-	dashboard.toolkitURL = toolkit.url
 	dashboard.mcmURL = mcm.url
 	dashboard.mcmValues = mcmValues
 	dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)

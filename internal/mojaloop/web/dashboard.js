@@ -17,6 +17,7 @@ const adapterMessage = document.querySelector("#adapter-message");
 const setupButton = document.querySelector("#setup");
 const setupHelp = document.querySelector("#setup-help");
 const installMCMButton = document.querySelector("#install-mcm");
+const configureToolkitButton = document.querySelector("#configure-toolkit");
 const backendNames = { simulator: "Simulator", real: "Real system", unknown: "Unclassified" };
 let polling = false;
 let submitting = false;
@@ -28,6 +29,7 @@ let releaseCheckComplete = false;
 let backendDeployed = false;
 let switchDeployed = false;
 let mcmInstallAvailable = false;
+let toolkitConfigurationAvailable = false;
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -40,6 +42,7 @@ function busy(active) {
   running = active;
   updateHubButtons();
   installMCMButton.disabled = active || !mcmInstallAvailable;
+  configureToolkitButton.disabled = active || !toolkitConfigurationAvailable;
   for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
   updateAdapterForm();
 }
@@ -62,6 +65,12 @@ function updateHubButtons() {
 function allowMCMInstall(available) {
   mcmInstallAvailable = available;
   installMCMButton.disabled = running || !available;
+}
+
+function allowToolkitConfiguration(available) {
+  toolkitConfigurationAvailable = available;
+  configureToolkitButton.hidden = !available;
+  configureToolkitButton.disabled = running || !available;
 }
 
 async function loadSetup() {
@@ -265,6 +274,11 @@ setupButton.addEventListener("click", () => {
 installMCMButton.addEventListener("click", () => {
   if (window.confirm("Install Connection Manager in mcm-test using the Helm values configured on this server?")) {
     submitOperation("/api/mcm/install", {});
+  }
+});
+configureToolkitButton.addEventListener("click", () => {
+  if (window.confirm("Apply the configured HTTPS API address and roll the Testing Toolkit frontend if needed?")) {
+    submitOperation("/api/toolkit/configure", {});
   }
 });
 form.addEventListener("submit", event => {
