@@ -74,6 +74,7 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("GET /api/vault/config", d.vaultConfiguration)
 	mux.HandleFunc("POST /api/vault/health", d.vaultHealthCheck)
 	mux.HandleFunc("POST /api/vault/install", d.installVault)
+	mux.HandleFunc("POST /api/vault/prepare-k3s-tls", d.prepareVaultK3sTLS)
 	mux.HandleFunc("POST /api/vault/connect", d.connectMCMVault)
 	static, _ := fs.Sub(webFiles, "web")
 	mux.Handle("GET /", http.FileServerFS(static))

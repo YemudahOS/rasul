@@ -164,12 +164,13 @@
       <h2 id="vault-title">Vault</h2>
       <p class="hint" id="vault-summary" role="status">Install a private Vault service or connect MCM to an existing one.</p>
       <div class="hub-actions">
+        <button class="secondary" id="prepare-vault-tls" type="button" disabled>Prepare K3s TLS</button>
         <button class="secondary" id="open-vault-install" type="button" disabled>Install Vault</button>
         <button class="secondary" id="open-vault-config" type="button" disabled>Configure MCM Vault</button>
       </div>
       <dialog class="setup-dialog" id="vault-install-dialog" aria-labelledby="vault-install-title">
         <h3 id="vault-install-title">Install Vault</h3>
-        <p class="hint" id="vault-install-help">Use your reviewed Helm values or load a single-node K3s example. The example requires the <code>vault-tls</code> Secret in the <code>vault</code> namespace.</p>
+        <p class="hint" id="vault-install-help">Use your reviewed Helm values or load the single-node K3s example after running Prepare K3s TLS.</p>
         <form id="vault-install-form">
           <label for="vault-values">Helm values YAML</label>
           <textarea id="vault-values" name="values" rows="10" maxlength="65536" spellcheck="false" required aria-describedby="vault-install-help"></textarea>
@@ -189,7 +190,7 @@
           <input id="vault-address" type="url" name="address" maxlength="512" required>
           <label for="vault-ca">Vault TLS CA Secret (optional)</label>
           <input id="vault-ca" name="caSecret" maxlength="253" aria-describedby="vault-ca-help">
-          <p class="hint" id="vault-ca-help">For a private CA, reference a Secret in the MCM namespace with a <code>ca.crt</code> key.</p>
+          <p class="hint" id="vault-ca-help">Enter <code>mcm-vault-ca</code> if you used Prepare K3s TLS. For a custom CA, use a Secret in the MCM namespace with a <code>ca.crt</code> key.</p>
           <div class="grid">
             <div><label for="vault-auth-mount">Kubernetes auth mount</label><input id="vault-auth-mount" name="authMount" maxlength="63" required></div>
             <div><label for="vault-auth-role">Kubernetes auth role</label><input id="vault-auth-role" name="authRole" maxlength="63" required></div>

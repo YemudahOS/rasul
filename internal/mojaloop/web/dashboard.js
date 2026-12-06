@@ -30,6 +30,7 @@ const mcmDBForm = document.querySelector("#mcm-db-form");
 const mcmDBSource = document.querySelector("#mcm-db-source");
 const mcmDBPassword = document.querySelector("#mcm-db-password");
 const vaultInstallButton = document.querySelector("#open-vault-install");
+const vaultPrepareTLSButton = document.querySelector("#prepare-vault-tls");
 const vaultConfigButton = document.querySelector("#open-vault-config");
 const vaultInstallDialog = document.querySelector("#vault-install-dialog");
 const vaultConfigDialog = document.querySelector("#vault-config-dialog");
@@ -91,6 +92,7 @@ function busy(active) {
   configureToolkitButton.disabled = active || !toolkitConfigurationAvailable;
   mcmDBButton.disabled = active;
   vaultInstallButton.disabled = active || vaultInstalled;
+  vaultPrepareTLSButton.disabled = active;
   vaultConfigButton.disabled = active;
   for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
   updateAdapterForm();
@@ -340,6 +342,11 @@ mcmDBForm.addEventListener("submit", event => {
   submitOperation("/api/mcm/database", { useHub, password });
 });
 vaultInstallButton.addEventListener("click", () => vaultInstallDialog.showModal());
+vaultPrepareTLSButton.addEventListener("click", () => {
+  if (window.confirm("Prepare the internal Vault HTTPS certificate for this K3s cluster? Existing Secrets are reused if they match.")) {
+    submitOperation("/api/vault/prepare-k3s-tls", {});
+  }
+});
 vaultConfigButton.addEventListener("click", async () => {
   try {
     const config = await request("/api/vault/config");

@@ -240,12 +240,15 @@ with persistent storage, a TLS listener, the mounted TLS certificate Secret,
 and your seal configuration. The install uses an internal ClusterIP service.
 Rasul records Helm progress without waiting for a new Vault to be unsealed.
 
-For one K3s node, **Load K3s example** fills the form with
-[single-node Raft values](internal/mojaloop/web/vault-k3s.yaml). The example
-uses a `10Gi` `local-path` volume and requires `vault/vault-tls` with
-`tls.crt`, `tls.key`, and `ca.crt`. Use a listener certificate with the DNS
-SAN `vault.vault.svc.cluster.local`. One replica and node-local storage have
-no failover. Use your reviewed multi-node settings when you need Vault HA.
+For one K3s node, choose **Prepare K3s TLS**, then **Install Vault → Load
+K3s example** to use the [single-node Raft values](internal/mojaloop/web/vault-k3s.yaml).
+**Prepare K3s TLS** creates the required namespaces and `vault/vault-tls` if
+needed. It generates a one-year self-signed listener certificate for
+`vault.vault.svc.cluster.local`. Only its public trust material goes in
+`mcm-test/mcm-vault-ca`, the Secret to enter in **Configure MCM Vault**.
+Rasul reuses matching Secrets. For an existing listener certificate, supply
+`tls.crt`, `tls.key`, and `ca.crt` in `vault/vault-tls` with the same DNS SAN.
+The example's single replica and `10Gi` `local-path` volume have no failover.
 
 Initialize and unseal a new Vault through your Vault operator procedure.
 Prepare the PKI mounts and signing roles approved for your Hub. Configure a

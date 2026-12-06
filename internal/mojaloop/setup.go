@@ -117,6 +117,17 @@ func (c cluster) kubectl(ctx context.Context, input []byte, args ...string) ([]b
 	return c.run(ctx, input, "kubectl", append([]string{"--kubeconfig", c.kubeconfig, "--context", c.context, "--request-timeout=20s"}, args...)...)
 }
 
+func (c cluster) ensureServiceNamespace(ctx context.Context, namespace string) error {
+	out, err := c.kubectl(ctx, nil, "get", "namespace", namespace, "--ignore-not-found", "-o", "name")
+	if err != nil || strings.TrimSpace(string(out)) != "" {
+		return err
+	}
+	if _, err := c.kubectl(ctx, nil, "create", "namespace", namespace); err != nil {
+		return fmt.Errorf("create namespace %s: %w", namespace, err)
+	}
+	return nil
+}
+
 func (c cluster) releases(ctx context.Context, namespace string) ([]release, error) {
 	scope := []string{"--all-namespaces"}
 	if namespace != "" {

@@ -32,7 +32,7 @@ func (d *dashboard) configureMCMDatabase(w http.ResponseWriter, r *http.Request)
 }
 
 func (c cluster) setupMCMDatabase(ctx context.Context, useHub bool, password string, progress func(string)) error {
-	if err := c.ensureMCMNamespace(ctx); err != nil {
+	if err := c.ensureServiceNamespace(ctx, mcmNamespace); err != nil {
 		return err
 	}
 	source := "existing"
@@ -67,17 +67,6 @@ func (c cluster) setupMCMDatabase(ctx context.Context, useHub bool, password str
 		return err
 	}
 	progress("MCM database Secret saved and API rollout requested")
-	return nil
-}
-
-func (c cluster) ensureMCMNamespace(ctx context.Context) error {
-	out, err := c.kubectl(ctx, nil, "get", "namespace", mcmNamespace, "--ignore-not-found", "-o", "name")
-	if err != nil || strings.TrimSpace(string(out)) != "" {
-		return err
-	}
-	if _, err := c.kubectl(ctx, nil, "create", "namespace", mcmNamespace); err != nil {
-		return fmt.Errorf("create the MCM namespace: %w", err)
-	}
 	return nil
 }
 

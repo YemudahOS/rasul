@@ -46,7 +46,7 @@ type vaultSettings struct {
 
 func defaultVaultSettings() vaultSettings {
 	return vaultSettings{
-		Address: "https://vault.vault.svc.cluster.local:8200", AuthMount: "kubernetes",
+		Address: "https://" + vaultK3sDNS + ":8200", AuthMount: "kubernetes",
 		AuthRole: "mcm", PKI: "pki", IntermediatePKI: "pki_int", KV: "secrets",
 		ServerRole: "server-role", ClientRole: "client-role",
 	}
@@ -408,6 +408,17 @@ func (c cluster) setupVault(ctx context.Context, values string, progress func(st
 		} else if deployed {
 			progress("Vault release is already installed. Check its initialization and seal status.")
 			return nil
+		}
+	}
+	example, _ := webFiles.ReadFile("web/vault-k3s.yaml")
+	if strings.TrimSpace(strings.ReplaceAll(values, "\r\n", "\n")) == strings.TrimSpace(strings.ReplaceAll(string(example), "\r\n", "\n")) {
+		secret, err := c.readVaultSecret(ctx, vaultNamespace, vaultTLSSecret)
+		if err != nil || secret == nil {
+			return errors.New("the K3s example needs vault/vault-tls; use Prepare K3s TLS or supply your own listener Secret")
+		}
+		pair, err := tls.X509KeyPair(secret["tls.crt"], secret["tls.key"])
+		if err != nil || !vaultCertificateTrusted(pair, secret["ca.crt"], time.Now()) {
+			return errors.New("the Vault listener Secret must have a valid certificate, matching key, and CA bundle for " + vaultK3sDNS)
 		}
 	}
 	dir, err := os.MkdirTemp("", "rasul-vault-")

@@ -2,6 +2,7 @@ package mojaloop
 
 import (
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestVaultProbeReportsUnavailableAsStatus(t *testing.T) {
@@ -100,5 +102,57 @@ func TestVaultChartRequiresTLSListener(t *testing.T) {
 	if checkVaultListener([]byte(strings.Replace(config, "tls_disable = 0", "tls_disable = 1", 1))) ||
 		checkVaultListener([]byte(strings.Replace(config, "tls_key_file", "# tls_key_file", 1))) {
 		t.Fatal("accepted a listener without working TLS settings")
+	}
+}
+
+func TestPrepareK3sVaultTLSCreatesAndReusesSecrets(t *testing.T) {
+	secrets := map[string]map[string][]byte{}
+	writes := 0
+	target := cluster{run: func(_ context.Context, input []byte, _ string, args ...string) ([]byte, error) {
+		if slices.Contains(args, "namespace") {
+			return []byte("namespace/exists"), nil
+		}
+		namespaceIndex := slices.Index(args, "--namespace")
+		namespace := args[namespaceIndex+1]
+		if slices.Contains(args, "get") {
+			name := args[slices.Index(args, "secret")+1]
+			data := secrets[namespace+"/"+name]
+			if data == nil {
+				return nil, nil
+			}
+			return json.Marshal(map[string]any{"data": data})
+		}
+		if !slices.Contains(args, "create") {
+			t.Fatalf("unexpected command: %v", args)
+		}
+		var secret struct {
+			Metadata struct{ Name string }
+			Data     map[string][]byte
+		}
+		if err := json.Unmarshal(input, &secret); err != nil {
+			t.Fatalf("parse Secret stdin: %v", err)
+		}
+		writes++
+		secrets[namespace+"/"+secret.Metadata.Name] = secret.Data
+		return nil, nil
+	}}
+	for range 2 {
+		if err := target.ensureVaultK3sTLS(context.Background(), func(string) {}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listener := secrets["vault/vault-tls"]
+	trust := secrets["mcm-test/mcm-vault-ca"]
+	pair, err := tls.X509KeyPair(listener["tls.crt"], listener["tls.key"])
+	if writes != 2 || len(trust) != 1 || err != nil || !vaultCertificateTrusted(pair, trust["ca.crt"], time.Now()) {
+		t.Fatalf("expected one listener and one public trust Secret, got %d writes and %v", writes, err)
+	}
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	if err != nil || leaf.IsCA || leaf.VerifyHostname(vaultK3sDNS) != nil || leaf.VerifyHostname("mcm.example.com") == nil {
+		t.Fatal("the listener certificate must cover only the internal Vault hostname and have no CA flag")
+	}
+	combined := append(slices.Clone(trust["ca.crt"]), listener["tls.key"]...)
+	if string(vaultPublicTrustBundle(combined)) != string(trust["ca.crt"]) {
+		t.Fatal("the public trust bundle must discard private key blocks")
 	}
 }
