@@ -328,7 +328,32 @@ vaultConfigButton.addEventListener("click", async () => {
 for (const button of document.querySelectorAll("[data-close-vault]")) {
   button.addEventListener("click", () => button.closest("dialog").close());
 }
-vaultInstallDialog.addEventListener("close", () => vaultInstallDialog.querySelector("form").reset());
+const vaultValues = document.querySelector("#vault-values");
+const loadVaultExample = document.querySelector("#load-vault-k3s");
+const vaultInstallStatus = document.querySelector("#vault-install-status");
+vaultInstallDialog.addEventListener("close", () => {
+  vaultInstallDialog.querySelector("form").reset();
+  vaultInstallStatus.textContent = "";
+});
+loadVaultExample.addEventListener("click", async () => {
+  if (vaultValues.value.trim() && !window.confirm("Replace the current Helm values with the K3s example?")) return;
+  const previousValues = vaultValues.value;
+  loadVaultExample.disabled = true;
+  try {
+    const response = await fetch("/vault-k3s.yaml");
+    if (!response.ok) throw new Error("Could not load the K3s example.");
+    const example = await response.text();
+    if (vaultInstallDialog.open && vaultValues.value === previousValues) {
+      vaultValues.value = example;
+      vaultInstallStatus.textContent = "Review the values and confirm the Vault TLS Secret is available before installing.";
+      vaultValues.focus();
+    }
+  } catch (error) {
+    if (vaultInstallDialog.open) vaultInstallStatus.textContent = error.message;
+  } finally {
+    loadVaultExample.disabled = false;
+  }
+});
 document.querySelector("#vault-install-form").addEventListener("submit", event => {
   event.preventDefault();
   const values = new FormData(event.currentTarget).get("values");

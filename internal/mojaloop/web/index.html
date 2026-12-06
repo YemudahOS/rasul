@@ -169,14 +169,16 @@
       </div>
       <dialog class="setup-dialog" id="vault-install-dialog" aria-labelledby="vault-install-title">
         <h3 id="vault-install-title">Install Vault</h3>
-        <p class="hint" id="vault-install-help">Supply your reviewed HA Helm values for TLS, storage and seal configuration. Reference Kubernetes Secrets by name.</p>
+        <p class="hint" id="vault-install-help">Use your reviewed Helm values or load a single-node K3s example. The example requires the <code>vault-tls</code> Secret in the <code>vault</code> namespace.</p>
         <form id="vault-install-form">
           <label for="vault-values">Helm values YAML</label>
           <textarea id="vault-values" name="values" rows="10" maxlength="65536" spellcheck="false" required aria-describedby="vault-install-help"></textarea>
           <div class="hub-actions">
             <button class="primary" type="submit">Install Vault</button>
+            <button class="secondary" id="load-vault-k3s" type="button">Load K3s example</button>
             <button class="secondary" type="button" data-close-vault>Cancel</button>
           </div>
+          <p class="hint" id="vault-install-status" role="status"></p>
         </form>
       </dialog>
       <dialog class="setup-dialog" id="vault-config-dialog" aria-labelledby="vault-config-title">
