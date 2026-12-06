@@ -64,13 +64,13 @@
     </div>
     <section class="panel releases" aria-labelledby="access-title">
       <h2 id="access-title">Browser access</h2>
-      <p class="hint">Forward a service to the machine running Rasul. For a remote server, open an SSH tunnel from your workstation.</p>
+      <p class="hint" id="browser-access-help">Forward a service to the machine running Rasul. For a remote server, use an SSH tunnel or a configured HTTPS route.</p>
       <div class="forward" data-forward="toolkit">
         <div>
           <h3>Hub and Testing Toolkit</h3>
           <div class="forward-links">
-            <a href="http://central-ledger.local:8080/participants" target="_blank" rel="noopener" hidden>Open Hub participants API ↗</a>
-            <a href="http://testing-toolkit.local:8080/" target="_blank" rel="noopener" hidden>Open Testing Toolkit ↗</a>
+            <a href="/api/hub/participants" target="_blank" rel="noopener">View Hub participants ↗</a>
+            <a href="http://testing-toolkit.local:8080/" data-forward-link="toolkit" target="_blank" rel="noopener" hidden>Open Testing Toolkit ↗</a>
           </div>
           <p class="hint">Traefik · Port 8080</p>
           <p class="forward-error" hidden></p>
@@ -84,7 +84,7 @@
       <div class="forward" data-forward="mcm">
         <div>
           <h3>Connection Manager</h3>
-          <a href="http://127.0.0.1:8181/" target="_blank" rel="noopener" hidden>Open Connection Manager ↗</a>
+          <a href="http://127.0.0.1:8181/" data-forward-link="mcm" target="_blank" rel="noopener" hidden>Open Connection Manager ↗</a>
           <p class="hint">MCM operator · Port 8181</p>
           <p class="forward-error" hidden></p>
         </div>

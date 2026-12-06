@@ -156,14 +156,36 @@ For Traefik to route requests through the tunnel, add this line to the
 workstation's hosts file.
 
 ```text
-127.0.0.1 central-ledger.local testing-toolkit.local testing-toolkit-specapi.local
+127.0.0.1 testing-toolkit.local testing-toolkit-specapi.local
 ```
 
-When the shared forward is running, the **Open Hub participants API** link
-opens `http://central-ledger.local:8080/participants` and displays the ledger's
-participant records as JSON. **Open Testing Toolkit** opens
+**View Hub participants** displays participant IDs and active status through
+Rasul's own authenticated address. It works without a Traefik forward.
+When the shared forward is running, **Open Testing Toolkit** opens
 `http://testing-toolkit.local:8080/`. The separate Connection Manager UI,
 when installed, opens at `http://127.0.0.1:8181/`.
+
+For HTTPS access through Cloudflare, create a separate **Access-protected**
+published route for the Testing Toolkit. For example, route
+`toolkit.example.com` to `http://127.0.0.1:8080` on the machine running Rasul
+and set its HTTP Host Header to `testing-toolkit.local` so Traefik selects the
+Toolkit ingress. Start the shared forward from Rasul.
+
+The Toolkit frontend also needs to call that same public origin. For chart
+`16.0.0`, set the following in the Hub release's Helm values, using the actual
+Toolkit HTTPS hostname, and apply the change through the release's existing
+deployment workflow.
+
+```yaml
+ml-testing-toolkit:
+  ml-testing-toolkit-frontend:
+    config:
+      API_BASE_URL: https://toolkit.example.com
+```
+
+Start Rasul with `-toolkit-url https://toolkit.example.com` alongside its
+existing `-public-url` so it shows the remote link. The Connection Manager
+forward requires a separately installed `mcm-test/svc/mcm-operator` service.
 
 **Stop** closes the selected port-forward started by Rasul. Installed
 workloads continue running. If a previous terminal command already owns the

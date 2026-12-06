@@ -33,6 +33,7 @@ type dashboard struct {
 	password         [32]byte
 	forwards         *forwardManager
 	publicOrigin     publicOrigin
+	toolkitURL       string
 	bootstrap        *ubuntuSetup
 	setupUnavailable string
 	mu               sync.Mutex
@@ -54,6 +55,8 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("POST /api/deployments", d.deploy)
 	mux.HandleFunc("POST /api/dfsps/remove", d.removeAdapter)
 	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
+	mux.HandleFunc("GET /api/browser-access", d.browserAccess)
+	mux.HandleFunc("GET /api/hub/participants", d.hubParticipants)
 	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/setup", d.setupStatus)
 	mux.HandleFunc("POST /api/setup", d.setupServer)
