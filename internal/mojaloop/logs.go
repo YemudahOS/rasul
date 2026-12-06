@@ -30,7 +30,7 @@ func loggableCommand(program string, args []string) bool {
 		if len(args) >= 4 && args[0] == "--kubeconfig" && args[2] == "--kube-context" {
 			args = args[4:]
 		}
-		return len(args) > 0 && (args[0] == "install" || args[0] == "uninstall")
+		return len(args) > 0 && (args[0] == "install" || args[0] == "upgrade" || args[0] == "uninstall")
 	case "kubectl":
 		return len(args) >= 6 && args[0] == "--kubeconfig" && args[5] == "wait"
 	default:

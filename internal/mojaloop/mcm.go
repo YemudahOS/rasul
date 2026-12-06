@@ -90,11 +90,11 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 	if err != nil {
 		return err
 	}
-	exists, err := existingRelease(releases, mcmRelease, mcmChart)
+	action, err := mcmReleaseAction(releases)
 	if err != nil {
 		return err
 	}
-	if exists {
+	if action == "" {
 		progress("Connection Manager release already deployed")
 		return nil
 	}
@@ -102,7 +102,7 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 	if err != nil {
 		return err
 	}
-	if len(services) != 0 {
+	if services[mcmLegacySvc] || (action == "install" && len(services) != 0) {
 		return errors.New("Connection Manager services already exist; inspect the current installation before installing a release")
 	}
 
@@ -133,18 +133,49 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 		if err != nil {
 			return fmt.Errorf("%s: %w", name, err)
 		}
+		if name == "api-service.yaml" {
+			private, err = distinctMCMMetricsPort(private)
+			if err != nil {
+				return fmt.Errorf("%s: %w", name, err)
+			}
+		}
 		if err := os.WriteFile(template, private, 0600); err != nil {
 			return err
 		}
 	}
-	progress("Installing Connection Manager and waiting for its migration and workloads")
-	if _, err := c.helm(ctx, "install", mcmRelease, chart, "--namespace", mcmNamespace, "--create-namespace",
-		"--values", path, "--set-string", "fullnameOverride="+mcmFullName,
-		"--wait", "--wait-for-jobs", "--hide-notes", "--timeout", c.timeout.String()); err != nil {
+	args := []string{action, mcmRelease, chart, "--namespace", mcmNamespace,
+		"--values", path, "--set-string", "fullnameOverride=" + mcmFullName,
+		"--wait", "--wait-for-jobs", "--hide-notes", "--timeout", c.timeout.String()}
+	if action == "install" {
+		progress("Installing Connection Manager and waiting for its migration and workloads")
+		args = append(args, "--create-namespace")
+	} else {
+		progress("Retrying the failed Connection Manager release")
+	}
+	if _, err := c.helm(ctx, args...); err != nil {
 		return err
 	}
 	progress("Connection Manager installed in " + mcmNamespace)
 	return nil
+}
+
+func mcmReleaseAction(releases []release) (string, error) {
+	for _, item := range releases {
+		if item.Name != mcmRelease {
+			continue
+		}
+		if !item.isChart(mcmChart) {
+			return "", fmt.Errorf("release %s already belongs to %s", item.Name, item.Chart)
+		}
+		if item.Status == "deployed" {
+			return "", nil
+		}
+		if item.Status == "failed" && item.Chart == mcmChart+"-"+mcmVersion {
+			return "upgrade", nil
+		}
+		return "", fmt.Errorf("release %s is %s with chart %s; inspect Helm before retrying", item.Name, item.Status, item.Chart)
+	}
+	return "install", nil
 }
 
 func privateMCMService(raw []byte) ([]byte, error) {
@@ -154,4 +185,13 @@ func privateMCMService(raw []byte) ([]byte, error) {
 	}
 	raw = bytes.Replace(raw, nodePortType, []byte("type: ClusterIP"), 1)
 	return mcmNodePort.ReplaceAll(raw, nil), nil
+}
+
+func distinctMCMMetricsPort(raw []byte) ([]byte, error) {
+	old := []byte("- name: http\n      port: {{ .ports.metricsServerPort }}")
+	if bytes.Count(raw, old) != 1 {
+		return nil, errors.New("the metrics port does not match the pinned Connection Manager chart")
+	}
+	fixed := []byte("- name: {{ ternary \"http-metrics\" \"metrics\" (eq .ports.portName \"metrics\") }}\n      port: {{ .ports.metricsServerPort }}")
+	return bytes.Replace(raw, old, fixed, 1), nil
 }

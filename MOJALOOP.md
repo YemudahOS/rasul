@@ -214,6 +214,8 @@ Click **Browser access → Install Connection Manager**. Rasul installs the
 pinned chart as release `mcm` in `mcm-test`, using ClusterIP for the API and UI
 services. It waits for the migration and workloads and shows progress in
 **Operation logs**. The Hub release is separate from this installation.
+If installation of the pinned chart fails, use the same button and Helm
+values to retry the MCM release.
 
 For an HTTPS link, configure a protected route to the chart's ingress. With
 Traefik, the MCM route can use the same server port `8080` as the Toolkit if

@@ -38,6 +38,32 @@ func TestPrivateMCMService(t *testing.T) {
 	}
 }
 
+func TestMCMMetricsPortAndFailedReleaseRetry(t *testing.T) {
+	raw := []byte("    - name: http\n      port: {{ .ports.metricsServerPort }}\n")
+	patched, err := distinctMCMMetricsPort(raw)
+	if err != nil || !strings.Contains(string(patched), `ternary "http-metrics" "metrics"`) {
+		t.Fatalf("unexpected MCM metrics port template: %s, %v", patched, err)
+	}
+	if _, err := distinctMCMMetricsPort([]byte("unexpected")); err == nil {
+		t.Fatal("accepted an unexpected metrics port template")
+	}
+	for _, tc := range []struct {
+		status, chart, want string
+		wantError           bool
+	}{
+		{"failed", "connection-manager-17.2.0", "upgrade", false},
+		{"deployed", "connection-manager-17.2.0", "", false},
+		{"failed", "connection-manager-16.0.0", "", true},
+		{"failed", "unrelated-17.2.0", "", true},
+		{"pending-install", "connection-manager-17.2.0", "", true},
+	} {
+		got, err := mcmReleaseAction([]release{{Name: mcmRelease, Status: tc.status, Chart: tc.chart}})
+		if got != tc.want || (err != nil) != tc.wantError {
+			t.Errorf("%s %s: got %q, %v", tc.status, tc.chart, got, err)
+		}
+	}
+}
+
 func TestBrowserServicesAndMCMInstallState(t *testing.T) {
 	const password = "sandbox-operator-password"
 	c := cluster{namespace: "mojaloop", switchRelease: "switch"}

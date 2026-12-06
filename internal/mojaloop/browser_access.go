@@ -51,6 +51,13 @@ func (d *dashboard) browserServices(w http.ResponseWriter, r *http.Request) {
 		} else if len(services) != 0 {
 			result.MCM = "incomplete"
 		}
+		if result.MCM != "legacy" {
+			if releases, err := d.cluster.releases(ctx, mcmNamespace); err == nil {
+				if action, _ := mcmReleaseAction(releases); action == "upgrade" {
+					result.MCM = "failed"
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, result)
 }

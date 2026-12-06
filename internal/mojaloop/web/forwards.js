@@ -15,13 +15,14 @@ function showForward(panel, state, error) {
   const mcm = browserServices?.mcm;
   const missingMCM = isMCM && mcm === "missing";
   const installedMCM = isMCM && mcm === "installed";
+  const retryMCM = isMCM && mcm === "failed";
   const start = panel.querySelector("[data-action=start]");
   const stop = panel.querySelector("[data-action=stop]");
   panel.querySelector(".forward-state").textContent = missingMCM ? "Not installed" :
-    installedMCM ? "Installed" : forwardStates[state] || "Unavailable";
+    installedMCM ? "Installed" : retryMCM ? "Install failed" : forwardStates[state] || "Unavailable";
   start.hidden = installedMCM;
   stop.hidden = installedMCM;
-  start.disabled = busy || missingMCM || !["stopped", "failed"].includes(state);
+  start.disabled = busy || missingMCM || retryMCM || !["stopped", "failed"].includes(state);
   stop.disabled = busy || !["starting", "running"].includes(state);
   for (const link of panel.querySelectorAll("[data-forward-link]")) {
     if (isMCM) {
@@ -50,7 +51,7 @@ function showBrowserServices() {
   }
   const mcm = browserServices.mcm;
   document.querySelector("#install-mcm").hidden = mcm === "installed" || mcm === "legacy";
-  allowMCMInstall(mcm === "missing", browserServices.mcmInstall);
+  allowMCMInstall(mcm === "missing" || mcm === "failed", browserServices.mcmInstall);
   switch (mcm) {
     case "missing":
       mcmHelp.textContent = browserServices.mcmInstall ? "Ready to install using the server's Helm values." :
@@ -65,6 +66,9 @@ function showBrowserServices() {
       break;
     case "incomplete":
       mcmHelp.textContent = "Only part of the Connection Manager service is present. Inspect its release in mcm-test.";
+      break;
+    case "failed":
+      mcmHelp.textContent = "Retry installation with the Helm values for this release.";
       break;
     default:
       mcmHelp.textContent = "Connection Manager services could not be checked.";
