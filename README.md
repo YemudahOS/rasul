@@ -1,5 +1,10 @@
 # Rasul
 
+## Mojaloop deployment
+
+Run Rasul in `-mode mojaloop` to install or upgrade an official Mojaloop Helm
+release on Kubernetes. See the [Mojaloop deployment guide for Rasul](MOJALOOP.md).
+
 ## Workers in the dashboard
 
 Open **Configuration → Worker configuration** after connecting the manager. **Add worker** accepts a worker's IP/hostname, SSH account, port and password. Docker must already be installed, the account must have Docker access, and the worker must be able to reach the manager's advertised Swarm address. Rasul retrieves the worker join token privately from the manager, joins the server as a worker, and discards its SSH password afterward. Remembered worker host identities persist; joins to servers already in another Swarm or acting as managers are rejected. Repeating a join for a worker already in this cluster is safe. Refresh node inventory after a join if the worker is still starting.

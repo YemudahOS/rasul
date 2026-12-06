@@ -17,7 +17,8 @@ import (
 func Main() {
 	agentConfig := flag.String("agent-config", "/etc/rasul-monitor.json", "private monitoring agent configuration")
 	monitorVersion := flag.Bool("monitor-version", false, "print monitoring protocol version")
-	mode := flag.String("mode", "control", "control or proxy")
+	mode := flag.String("mode", "control", "control, proxy, agent, or mojaloop")
+	mojaloop := registerMojaloopFlags(flag.CommandLine)
 	config := flag.String("config", "rasul.json", "application configuration")
 	listen := flag.String("listen", ":8080", "listen address")
 	state := flag.String("state", "routes.json", "route state file")
@@ -27,6 +28,14 @@ func Main() {
 	flag.Parse()
 	if *monitorVersion {
 		fmt.Println("rasul-monitor-v1")
+		return
+	}
+	if *mode == "mojaloop" {
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		if err := mojaloop.deploy(ctx); err != nil {
+			log.Fatal(err)
+		}
 		return
 	}
 	if *mode == "agent" {
