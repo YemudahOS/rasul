@@ -198,6 +198,9 @@ chart `17.2.0`. Configure its database and credentials, operator authentication,
 and PKI settings for your environment. If using HTTPS, set `api.url`,
 `api.clientUrl`, and the ingress hostname to match the operator URL.
 
+Rasul checks `$HOME/mcm-values.yaml` by default and detects the file after
+it is created. Pass `-mcm-values` to use another path.
+
 ```bash
 rasul -public-url https://rasul.example.com \
   -toolkit-url https://toolkit.example.com \

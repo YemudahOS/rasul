@@ -22,7 +22,7 @@ func Main() {
 	publicURL := flag.String("public-url", "", "HTTPS dashboard URL served by a local reverse proxy")
 	toolkitURL := flag.String("toolkit-url", "", "HTTPS Testing Toolkit URL served by a separate protected route")
 	mcmURL := flag.String("mcm-url", "", "HTTPS Connection Manager URL served by a separate protected route")
-	mcmValues := flag.String("mcm-values", "", "server-local Helm values for installing Connection Manager")
+	mcmValues := flag.String("mcm-values", "", "server-local Helm values for installing Connection Manager (default $HOME/mcm-values.yaml)")
 	namespace := flag.String("hub-namespace", "mojaloop", "namespace of the Hub and backend")
 	switchRelease := flag.String("switch-release", "switch", "Hub Helm release name")
 	backendRelease := flag.String("backend-release", "backend", "example backend Helm release name")
@@ -77,6 +77,9 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
+	}
+	if mcmValues == "" {
+		mcmValues = filepath.Join(home, "mcm-values.yaml")
 	}
 	managedConfig := filepath.Join(home, ".kube", "rasul-k3s.yaml")
 	if o.kubeconfig == "" {
