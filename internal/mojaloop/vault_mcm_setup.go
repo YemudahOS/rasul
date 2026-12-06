@@ -11,7 +11,7 @@ import (
 
 const vaultMCMPolicyName = "rasul-mcm"
 
-const vaultMCMPolicy = `path "secrets/*" {
+const previousVaultMCMPolicy = `path "secrets/*" {
   capabilities = ["create", "read", "update", "delete", "list"]
 }
 path "secret/onboarding_pm4mls/*" {
@@ -29,6 +29,11 @@ path "pki/issue/server-role" { capabilities = ["update"] }
 path "pki/sign/client-role" { capabilities = ["update"] }
 path "pki/revoke" { capabilities = ["update"] }
 path "pki_int/sign/client-role" { capabilities = ["update"] }
+`
+
+const vaultMCMPolicy = previousVaultMCMPolicy + `path "secret/whitelist_pm4mls" {
+  capabilities = ["create", "update"]
+}
 `
 
 func (d *dashboard) configureK3sVaultMCM(w http.ResponseWriter, r *http.Request) {
@@ -178,17 +183,8 @@ func (v vaultMCMAdmin) ensureVaultMCMAuthorization(ctx context.Context, account 
 	if err := v.ensure(ctx, "auth/kubernetes/config", map[string]any{"kubernetes_host": "https://kubernetes.default.svc:443"}); err != nil {
 		return err
 	}
-	policyPath := "sys/policies/acl/" + vaultMCMPolicyName
-	policy, err := v.read(ctx, policyPath)
-	if err != nil {
+	if err := v.ensureVaultMCMPolicy(ctx); err != nil {
 		return err
-	}
-	if policy == nil {
-		if _, err := v.write(ctx, policyPath, map[string]any{"policy": vaultMCMPolicy}); err != nil {
-			return err
-		}
-	} else if text, _ := policy["policy"].(string); strings.TrimSpace(text) != strings.TrimSpace(vaultMCMPolicy) {
-		return errors.New("Vault already has a different rasul-mcm policy; configure the existing role manually")
 	}
 	rolePath := "auth/kubernetes/role/mcm"
 	role, err := v.read(ctx, rolePath)
@@ -208,6 +204,26 @@ func (v vaultMCMAdmin) ensureVaultMCMAuthorization(ctx context.Context, account 
 		"bound_service_account_names": []string{account}, "bound_service_account_namespaces": []string{mcmNamespace},
 		"token_policies": []string{vaultMCMPolicyName}, "token_ttl": "1h", "token_max_ttl": "4h",
 	})
+	return err
+}
+
+func (v vaultMCMAdmin) ensureVaultMCMPolicy(ctx context.Context) error {
+	path := "sys/policies/acl/" + vaultMCMPolicyName
+	policy, err := v.read(ctx, path)
+	if err != nil {
+		return err
+	}
+	if policy != nil {
+		text, _ := policy["policy"].(string)
+		switch strings.TrimSpace(text) {
+		case strings.TrimSpace(vaultMCMPolicy):
+			return nil
+		case strings.TrimSpace(previousVaultMCMPolicy):
+		default:
+			return errors.New("Vault already has a different rasul-mcm policy; configure the existing role manually")
+		}
+	}
+	_, err = v.write(ctx, path, map[string]any{"policy": vaultMCMPolicy})
 	return err
 }
 

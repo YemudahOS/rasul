@@ -222,3 +222,36 @@ func TestVaultMCMSetupRecognizesEmptyAndExistingIssuers(t *testing.T) {
 		}
 	}
 }
+
+func TestVaultMCMPolicyAddsExactOnboardingWhitelistPath(t *testing.T) {
+	for _, item := range []struct {
+		name, policy   string
+		update, reject bool
+	}{
+		{"previous managed policy", previousVaultMCMPolicy, true, false},
+		{"current managed policy", vaultMCMPolicy, false, false},
+		{"custom policy", `path "site/*" { capabilities = ["read"] }`, false, true},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			updated := false
+			target := cluster{run: func(_ context.Context, input []byte, _ string, args ...string) ([]byte, error) {
+				if slices.Contains(args, "read") {
+					return json.Marshal(map[string]any{"data": map[string]string{"policy": item.policy}})
+				}
+				_, payload, _ := strings.Cut(string(input), "\n")
+				var config struct{ Policy string }
+				if err := json.Unmarshal([]byte(payload), &config); err != nil || !strings.HasPrefix(config.Policy, previousVaultMCMPolicy) ||
+					!strings.Contains(config.Policy, `path "secret/whitelist_pm4mls" {`) {
+					t.Fatal("did not add the exact whitelist write path to the managed policy")
+				}
+				updated = true
+				return nil, nil
+			}}
+			admin := vaultMCMAdmin{cluster: target, token: "temporary-token"}
+			err := admin.ensureVaultMCMPolicy(context.Background())
+			if updated != item.update || (err != nil) != item.reject {
+				t.Fatalf("updated: %t, error: %v", updated, err)
+			}
+		})
+	}
+}

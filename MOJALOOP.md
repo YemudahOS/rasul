@@ -329,8 +329,11 @@ and create `pods/portforward`.
 
 ## 5. Deploy a sandbox DFSP
 
-1. In your existing Connection Manager, create and onboard a DFSP. Use 2–30
-   lowercase letters or digits and a currency already configured on the Hub.
+1. In Connection Manager, create a DFSP. Use 2–30 lowercase letters or digits
+   and a currency already configured on the Hub. Add the DFSP CA and complete
+   its outbound TLS client certificate enrollment before selecting **Onboard**.
+   This action publishes the DFSP certificate bundle and the IP whitelist.
+   Register the participant in the Hub ledger before deploying its adapter.
 2. Click **Refresh** in Rasul, select the DFSP ID, and click **Deploy adapter**.
    The dropdown lists participants registered in the configured Hub ledger,
    excluding the Hub's own account.
