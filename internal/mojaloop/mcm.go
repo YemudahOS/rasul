@@ -171,6 +171,24 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 	if err := os.WriteFile(uiDeployment, ui, 0600); err != nil {
 		return err
 	}
+	apiDeployment := filepath.Join(chart, "templates", "api-deployment.yaml")
+	apiTemplate, err := os.ReadFile(apiDeployment)
+	if err != nil {
+		return err
+	}
+	if c.vault.CASecret != "" {
+		apiTemplate, err = addMCMVaultCAMount(apiTemplate, c.vault.CASecret)
+		if err != nil {
+			return err
+		}
+	}
+	apiTemplate, err = addMCMOnboardingCompatibility(apiTemplate)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(apiDeployment, apiTemplate, 0600); err != nil {
+		return err
+	}
 	args := []string{action, mcmRelease, chart, "--namespace", mcmNamespace,
 		"--values", path, "--set-string", "fullnameOverride=" + mcmFullName,
 		"--wait", "--wait-for-jobs", "--hide-notes", "--timeout", c.timeout.String()}
@@ -181,20 +199,6 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 	args = append(args, dbArgs...)
 	if c.vault.Address != "" {
 		args = append(args, c.vault.helmArgs()...)
-	}
-	if c.vault.CASecret != "" {
-		deployment := filepath.Join(chart, "templates", "api-deployment.yaml")
-		raw, err := os.ReadFile(deployment)
-		if err != nil {
-			return err
-		}
-		patched, err := addMCMVaultCAMount(raw, c.vault.CASecret)
-		if err != nil {
-			return err
-		}
-		if err := os.WriteFile(deployment, patched, 0600); err != nil {
-			return err
-		}
 	}
 	if action == "install" {
 		progress("Installing Connection Manager and waiting for its migration and workloads")

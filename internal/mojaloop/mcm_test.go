@@ -1,6 +1,7 @@
 package mojaloop
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -23,6 +24,26 @@ func TestMCMValuesCanAppearAfterDashboardStarts(t *testing.T) {
 	}
 	if path, err := d.mcmValuesPath(); err != nil || path != d.mcmValues {
 		t.Fatalf("could not detect the newly created values file: %s, %v", path, err)
+	}
+}
+
+func TestMCMOnboardingCompatibilityMountsOnlyForPinnedImage(t *testing.T) {
+	source := []byte("      containers:\n        - name: connection-manager-api\n          volumeMounts:\n          - name: existing\n            mountPath: /existing\n      volumes:\n        - name: existing\n          emptyDir: {}\n")
+	got, err := addMCMOnboardingCompatibility(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range []string{
+		`(eq .Values.api.image.version "v3.1.2")`,
+		"initContainers:", "Object.keys(ipsBundle).length", "subPath: DfspOnboardService.js",
+		"mountPath: /existing", "emptyDir: {sizeLimit: 1Mi}",
+	} {
+		if !bytes.Contains(got, []byte(entry)) {
+			t.Errorf("missing %q in the patched API template", entry)
+		}
+	}
+	if _, err := addMCMOnboardingCompatibility([]byte("unexpected deployment template")); err == nil {
+		t.Fatal("accepted an unknown API deployment template")
 	}
 }
 
