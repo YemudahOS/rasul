@@ -91,6 +91,8 @@ type deploymentRequest struct {
 	Component string `json:"component"`
 	DFSP      string `json:"dfsp"`
 	Callbacks bool   `json:"callbacks"`
+
+	sandboxCurrency string
 }
 
 func (r deploymentRequest) validate() error {
@@ -275,6 +277,14 @@ func (c cluster) setupSimulator(ctx context.Context, req deploymentRequest, prog
 		return errors.New("deploy the Hub switch before deploying a simulator")
 	}
 
+	if req.sandboxCurrency != "" {
+		if _, err := c.managedNamespace(ctx, req.DFSP, namespace); err != nil {
+			return err
+		}
+		if err := c.prepareSandboxLedger(ctx, req.DFSP, req.sandboxCurrency, progress); err != nil {
+			return err
+		}
+	}
 	if req.Callbacks {
 		if _, err := c.planCallbacks(ctx, req.DFSP, namespace); err != nil {
 			return err

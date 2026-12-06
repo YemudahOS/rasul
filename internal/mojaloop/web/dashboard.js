@@ -235,7 +235,7 @@ async function loadDFSPs() {
   }
   if (participants.some(p => p.id === selected && p.deployable)) dfspSelect.value = selected;
   dfspHelp.textContent = data.participantError || (participants.length ?
-    "Choose a participant from the Hub ledger." : "Onboard a DFSP in Connection Manager, then refresh.");
+    "Choose a participant from the Hub ledger." : "Set up a simulator from Connection Manager to register it in the Hub ledger.");
   updateAdapterForm();
 
   adapterRows.replaceChildren();

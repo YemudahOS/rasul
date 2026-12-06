@@ -26,7 +26,7 @@ func TestDFSPCertificateValidatesCSRAndClientUsage(t *testing.T) {
 		t.Fatal(err)
 	}
 	ca := x509.Certificate{
-		Subject: pkix.Name{CommonName: "Simulator test CA"}, IsCA: true, BasicConstraintsValid: true,
+		Subject: pkix.Name{CommonName: dfspSandboxCAName}, IsCA: true, BasicConstraintsValid: true,
 		KeyUsage: x509.KeyUsageCertSign, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour),
 	}
 	root, err := x509.CreateCertificate(rand.Reader, &ca, &ca, &caKey.PublicKey, caKey)
@@ -58,6 +58,10 @@ func TestDFSPCertificateValidatesCSRAndClientUsage(t *testing.T) {
 	client := certificatePEM(x509.ExtKeyUsageClientAuth)
 	if err := validateSandboxLeaf(current, client, trust, hostname); err != nil {
 		t.Fatalf("expected the matching simulator certificate to validate: %v", err)
+	}
+	enrollment := mcmEnrollment{CSR: current, Certificate: client, State: "CERT_SIGNED", Validation: "VALID"}
+	if sandboxEnrollmentID("MTN", trust, enrollment) != "mtn" || sandboxEnrollmentID("Orange", trust, enrollment) != "" {
+		t.Fatal("sandbox enrollment did not resolve only the matching lowercase Hub ID")
 	}
 	if err := validateClientCertificate(csrPEM(caKey), client, trust); err == nil {
 		t.Fatal("accepted a certificate for another CSR")

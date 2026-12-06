@@ -29,8 +29,12 @@ var sandboxCallbacks = []endpoint{
 }
 
 func (c cluster) participantsPath() string {
+	return c.ledgerPath() + "/participants"
+}
+
+func (c cluster) ledgerPath() string {
 	return "/api/v1/namespaces/" + c.namespace + "/services/http:" + c.switchRelease +
-		"-centralledger-service:80/proxy/participants"
+		"-centralledger-service:80/proxy"
 }
 
 func (c cluster) planCallbacks(ctx context.Context, dfsp, namespace string) ([]endpoint, error) {
@@ -39,13 +43,7 @@ func (c cluster) planCallbacks(ctx context.Context, dfsp, namespace string) ([]e
 	if err != nil {
 		return nil, fmt.Errorf("verify %s is onboarded in the Hub before connecting callbacks: %w", dfsp, err)
 	}
-	var participant struct {
-		Name     string
-		IsActive int
-		Accounts []struct {
-			IsActive int
-		}
-	}
+	var participant ledgerParticipant
 	if err := json.Unmarshal(out, &participant); err != nil {
 		return nil, fmt.Errorf("read Hub participant: %w", err)
 	}
