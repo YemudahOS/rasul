@@ -68,6 +68,36 @@ func TestDFSPTestingValidatesPairAndSyntheticNumbers(t *testing.T) {
 	}
 }
 
+func TestDFSPTestingUnknownPartyRequiresTheMojaloopError(t *testing.T) {
+	tests := []struct {
+		name, response string
+		pass           bool
+	}{
+		{"unregistered party", `{"status":404,"body":{"errorInformation":{"errorCode":"3204"}}}`, true},
+		{"unknown route", `{"status":404,"body":{"errorInformation":{"errorCode":"3002"}}}`, false},
+		{"registered customer", `{"status":200,"body":{"party":{"body":{"partyIdInfo":{"fspId":"orange"}}}}}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			target := cluster{run: func(_ context.Context, data []byte, _ string, _ ...string) ([]byte, error) {
+				var request struct{ Method, Path string }
+				if err := json.Unmarshal(data, &request); err != nil || request.Method != "GET" || request.Path != "/parties/MSISDN/12025550199" {
+					t.Fatalf("unexpected request: %s", data)
+				}
+				return []byte(tt.response), nil
+			}}
+			result := dfspTestResult{}
+			client := dfspTestClient{target, &result}
+			if err := client.unknownTestParty(context.Background(), dfspTestRequest{Payer: "mtn", UnknownPhone: "12025550199"}); (err == nil) != tt.pass {
+				t.Fatalf("got %v, expected success %v", err, tt.pass)
+			}
+			if len(result.Trace) != 1 {
+				t.Fatalf("expected the API response in the trace: %+v", result.Trace)
+			}
+		})
+	}
+}
+
 func TestDFSPTestingReusesAnExistingOracleMapping(t *testing.T) {
 	var calls int
 	target := cluster{namespace: "mojaloop", switchRelease: "switch"}

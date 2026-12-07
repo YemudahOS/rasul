@@ -6,9 +6,69 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 )
 
 const toolkitURLAnnotation = "rasul.mojaloop.io/toolkit-api-url"
+
+func (c cluster) ensureToolkitBrowserRoute(ctx context.Context, address string) error {
+	origin, err := url.Parse(address)
+	if err != nil || origin.Hostname() == "" {
+		return errors.New("a Testing Toolkit HTTPS hostname is required")
+	}
+	base := c.switchRelease + "-ml-testing-toolkit-"
+	front, back := base+"frontend", base+"backend"
+	services, err := c.serviceNames(ctx, c.namespace, front, back)
+	if err != nil {
+		return err
+	}
+	if !services[front] || !services[back] {
+		return errors.New("the Testing Toolkit frontend and backend services must be deployed")
+	}
+	backend := func(service string, port int, path string) map[string]any {
+		return map[string]any{"path": path, "pathType": "Prefix", "backend": map[string]any{
+			"service": map[string]any{"name": service, "port": map[string]int{"number": port}},
+		}}
+	}
+	name := c.switchRelease + "-toolkit-browser"
+	scope := []string{"--namespace", c.namespace}
+	raw, err := c.kubectl(ctx, nil, append(scope, "get", "ingress", name, "--ignore-not-found", "-o", "json")...)
+	if err != nil {
+		return err
+	}
+	var current struct {
+		Metadata struct {
+			Labels          map[string]string
+			ResourceVersion string
+		}
+	}
+	verb := "create"
+	metadata := map[string]any{"name": name, "labels": map[string]string{"app.kubernetes.io/managed-by": "Rasul"}}
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, &current); err != nil {
+			return err
+		}
+		if current.Metadata.Labels["app.kubernetes.io/managed-by"] != "Rasul" || current.Metadata.ResourceVersion == "" {
+			return fmt.Errorf("ingress %s is managed by a different deployment", name)
+		}
+		verb = "replace"
+		metadata["resourceVersion"] = current.Metadata.ResourceVersion
+	}
+	manifest := map[string]any{
+		"apiVersion": "networking.k8s.io/v1", "kind": "Ingress", "metadata": metadata,
+		"spec": map[string]any{"ingressClassName": "traefik", "rules": []any{map[string]any{
+			"host": origin.Hostname(), "http": map[string]any{"paths": []any{
+				backend(back, 5050, "/api"), backend(back, 5050, "/socket.io"), backend(front, 6060, "/"),
+			}},
+		}}},
+	}
+	body, err := json.Marshal(manifest)
+	if err != nil {
+		return err
+	}
+	_, err = c.kubectl(ctx, body, append(scope, verb, "-f", "-", "-o", "name")...)
+	return err
+}
 
 func toolkitValues(url string) []byte {
 	quotedURL, _ := json.Marshal(url)
@@ -22,7 +82,7 @@ func (d *dashboard) configureToolkit(w http.ResponseWriter, r *http.Request) {
 	}
 	target := d.configuredCluster()
 	if target.toolkitURL == "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "start Rasul with -toolkit-url to set the Testing Toolkit HTTPS address"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "start AMDTK with -toolkit-url to set the Testing Toolkit HTTPS address"})
 		return
 	}
 	d.startOperation(w, "configure-toolkit", "", "Checking the Testing Toolkit frontend", target.applyToolkitURL)

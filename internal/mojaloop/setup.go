@@ -173,6 +173,19 @@ func (r release) isChart(chart string) bool {
 	return found && chartVersion.MatchString(version)
 }
 
+func releaseSetupAction(releases []release, name, chart, version string) (string, error) {
+	for _, item := range releases {
+		if item.Name == name && item.Chart == chart+"-"+version && item.Status == "failed" {
+			return "upgrade", nil
+		}
+	}
+	deployed, err := existingRelease(releases, name, chart)
+	if err != nil || deployed {
+		return "", err
+	}
+	return "install", nil
+}
+
 func (c cluster) setup(ctx context.Context, req deploymentRequest, progress func(string)) error {
 	if req.Component == "simulator" {
 		return c.setupSimulator(ctx, req, progress)
@@ -186,11 +199,11 @@ func (c cluster) setup(ctx context.Context, req deploymentRequest, progress func
 	if err != nil {
 		return err
 	}
-	exists, err := existingRelease(releases, name, chart)
+	action, err := releaseSetupAction(releases, name, chart, hubVersion)
 	if err != nil {
 		return err
 	}
-	if exists {
+	if action == "" {
 		progress("Release already deployed")
 		return nil
 	}
@@ -217,8 +230,8 @@ func (c cluster) setup(ctx context.Context, req deploymentRequest, progress func
 			values = append(values, toolkitValues(c.toolkitURL))
 		}
 	}
-	progress("Installing " + name + " and waiting for Kubernetes")
-	if err := c.install(ctx, c.namespace, name, req.Component, hubVersion, values...); err != nil {
+	progress("Applying " + name + " and waiting for Kubernetes")
+	if err := c.install(ctx, action, c.namespace, name, req.Component, hubVersion, values...); err != nil {
 		return err
 	}
 	progress("Release " + name + " deployed in " + c.namespace)
@@ -235,7 +248,7 @@ func hubValues(raw []byte) ([][]byte, error) {
 	return [][]byte{patched, []byte(traefikValues)}, nil
 }
 
-func (c cluster) install(ctx context.Context, namespace, name, component, version string, values ...[]byte) error {
+func (c cluster) install(ctx context.Context, action, namespace, name, component, version string, values ...[]byte) error {
 	dir, err := os.MkdirTemp("", "rasul-mojaloop-")
 	if err != nil {
 		return err
@@ -256,7 +269,7 @@ func (c cluster) install(ctx context.Context, namespace, name, component, versio
 	if err != nil {
 		return err
 	}
-	args = append([]string{"install"}, args[2:]...)
+	args = append([]string{action}, args[2:]...)
 	args = append(args, "--hide-notes")
 	for _, path := range paths[1:] {
 		args = append(args, "--values", path)
@@ -282,12 +295,8 @@ func (c cluster) setupSimulator(ctx context.Context, req deploymentRequest, prog
 	if !ready {
 		return errors.New("deploy the Hub switch before deploying a simulator")
 	}
-	realRecord, err := c.kubectl(ctx, nil, "-n", c.namespace, "get", "configmap", realDFSPRecordName(req.DFSP), "--ignore-not-found", "-o", "name")
-	if err != nil {
-		return fmt.Errorf("check the participant's adapter type: %w", err)
-	}
-	if len(bytes.TrimSpace(realRecord)) != 0 {
-		return errors.New("this participant is registered as a real DFSP and requires a real adapter")
+	if err := c.checkSimulatorParticipant(ctx, req.DFSP); err != nil {
+		return err
 	}
 
 	if req.sandboxCurrency != "" {
@@ -310,11 +319,11 @@ func (c cluster) setupSimulator(ctx context.Context, req deploymentRequest, prog
 	if err != nil {
 		return err
 	}
-	exists, err := existingRelease(releases, dfspRelease, simulatorChart)
+	action, err := releaseSetupAction(releases, dfspRelease, simulatorChart, simulatorVersion)
 	if err != nil {
 		return err
 	}
-	if !exists {
+	if action != "" {
 		progress("Preparing a private simulator namespace and signing key")
 		if err := c.prepareSimulator(ctx, namespace); err != nil {
 			return err
@@ -323,7 +332,7 @@ func (c cluster) setupSimulator(ctx context.Context, req deploymentRequest, prog
 		values := fmt.Sprintf(simulatorValues, req.DFSP,
 			c.switchService("account-lookup-service"), c.switchService("quoting-service"),
 			c.switchService("ml-api-adapter-service"), c.switchService("transaction-requests-service"))
-		if err := c.install(ctx, namespace, dfspRelease, "simulator", simulatorVersion, []byte(values)); err != nil {
+		if err := c.install(ctx, action, namespace, dfspRelease, "simulator", simulatorVersion, []byte(values)); err != nil {
 			return err
 		}
 	}
@@ -334,6 +343,17 @@ func (c cluster) setupSimulator(ctx context.Context, req deploymentRequest, prog
 		}
 	}
 	progress("Adapter and simulator deployed in " + namespace)
+	return nil
+}
+
+func (c cluster) checkSimulatorParticipant(ctx context.Context, id string) error {
+	realRecord, err := c.kubectl(ctx, nil, "-n", c.namespace, "get", "configmap", realDFSPRecordName(id), "--ignore-not-found", "-o", "name")
+	if err != nil {
+		return fmt.Errorf("check the participant's adapter type: %w", err)
+	}
+	if len(bytes.TrimSpace(realRecord)) != 0 {
+		return errors.New("this participant is registered as a real DFSP and requires a real adapter")
+	}
 	return nil
 }
 
@@ -376,7 +396,7 @@ func (c cluster) managedNamespace(ctx context.Context, dfsp, namespace string) (
 		return false, fmt.Errorf("inspect namespace: %w", err)
 	}
 	if !namespaceInfo.managedFor(dfsp) {
-		return false, fmt.Errorf("namespace %s already exists and is not an active Rasul namespace for %s", namespace, dfsp)
+		return false, fmt.Errorf("namespace %s already exists and is not an active AMDTK namespace for %s", namespace, dfsp)
 	}
 	return true, nil
 }

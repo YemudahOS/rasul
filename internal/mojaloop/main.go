@@ -68,7 +68,7 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 		return errors.New("-toolkit-url must be a dedicated HTTPS origin, such as https://toolkit.example.com")
 	}
 	if toolkit.host != "" && toolkit.host == proxy.host {
-		return errors.New("-toolkit-url must use a separate HTTPS origin from the Rasul dashboard")
+		return errors.New("-toolkit-url must use a separate HTTPS origin from the AMDTK dashboard")
 	}
 	mcm, err := parsePublicOrigin(mcmURL)
 	if err != nil || (mcm.host != "" && (mcm.host == proxy.host || mcm.host == toolkit.host)) {
@@ -151,7 +151,8 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 			dashboard.forwards.set("toolkit", "start")
 		}
 	}
-	if dashboard.role != "" && dashboard.monitoringURL() != "" {
+	monitoring := dashboard.monitoringAccess()
+	if dashboard.role != "" && (monitoring.KeepForward || monitoring.URL != "") {
 		dashboard.activeForwards().set("grafana", "start")
 	}
 	server := &http.Server{
@@ -165,7 +166,7 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 		defer cancel()
 		_ = server.Shutdown(shutdown)
 	}()
-	log.Printf("Rasul dashboard listening on http://%s", listen)
+	log.Printf("AMDTK dashboard listening on http://%s", listen)
 	if err := server.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}

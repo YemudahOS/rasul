@@ -29,7 +29,7 @@ func TestBrowserAccessOnProxiedDashboard(t *testing.T) {
 	}{
 		{"/api/browser-access", `"proxied":true,"toolkitURL":"https://toolkit.example.com"`, true, 200},
 		{"/api/hub/participants", `[{"id":"testfsp","active":true,"deployable":true}]`, true, 200},
-		{"/api/hub/participants", "sign in to Rasul", false, 401},
+		{"/api/hub/participants", "sign in to AMDTK", false, 401},
 	} {
 		r := httptest.NewRequest(http.MethodGet, d.publicOrigin.url+tc.path, nil)
 		r.RemoteAddr = "127.0.0.1:49152"

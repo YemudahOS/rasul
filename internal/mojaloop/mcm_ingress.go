@@ -143,6 +143,10 @@ func mergeMCMPaths(existing []json.RawMessage, replacements []mcmHTTPPath) ([]an
 }
 
 func verifyMCMForward(ctx context.Context, address string) error {
+	return verifyBrowserRoute(ctx, address, "/api/dfsps", "Connection Manager API", mcmAPIResponse)
+}
+
+func verifyBrowserRoute(ctx context.Context, address, path, label string, verify func(*http.Response) bool) error {
 	u, err := url.Parse(address)
 	if err != nil {
 		return err
@@ -157,7 +161,7 @@ func verifyMCMForward(ctx context.Context, address string) error {
 	defer cancel()
 	var detail string
 	for {
-		req, err := http.NewRequestWithContext(wait, http.MethodGet, "http://127.0.0.1:8080/api/dfsps", nil)
+		req, err := http.NewRequestWithContext(wait, http.MethodGet, "http://127.0.0.1:8080"+path, nil)
 		if err != nil {
 			return err
 		}
@@ -165,7 +169,7 @@ func verifyMCMForward(ctx context.Context, address string) error {
 		resp, err := client.Do(req)
 		if err == nil {
 			kind := resp.Header.Get("Content-Type")
-			valid := mcmAPIResponse(resp)
+			valid := verify(resp)
 			resp.Body.Close()
 			if valid {
 				return nil
@@ -176,7 +180,7 @@ func verifyMCMForward(ctx context.Context, address string) error {
 		}
 		select {
 		case <-wait.Done():
-			return fmt.Errorf("the MCM API did not return JSON through Traefik (%s); inspect the ingress and API pod status", detail)
+			return fmt.Errorf("%s did not return the expected response through Traefik (%s); check the ingress and workloads", label, detail)
 		case <-time.After(time.Second):
 		}
 	}

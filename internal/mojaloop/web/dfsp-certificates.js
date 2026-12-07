@@ -43,30 +43,33 @@
       button.disabled = blocked || !enrollment?.[button.dataset.pem];
       button.hidden = !enrollment?.[button.dataset.pem];
     }
-    form.querySelector("#certificate-vault-credentials").hidden = !useVault;
+    form.querySelector("#certificate-vault-credentials").hidden = !useVault || Boolean(enrollment?.sandboxID);
     dfsp.disabled = blocked || dfsp.options.length < 2;
     refresh.disabled = blocked;
+    createCSR.hidden = !real;
     createCSR.disabled = blocked || !enrollment || Boolean(enrollment.enrollment);
+    downloadCSR.hidden = !real;
     downloadCSR.disabled = blocked || !enrollment?.csr;
+    onboard.hidden = !real;
     onboard.disabled = blocked || !enrollment?.ready;
     setupSimulator.hidden = !simulator;
     const currency = dfsp.selectedOptions[0]?.dataset.currency || "";
     onboard.disabled = onboard.disabled || (real && !/^[A-Z]{3}$/.test(currency));
-    const readyToSetup = Boolean(enrollment?.sandboxID) && /^[A-Z]{3}$/.test(currency);
+    const readyToSetup = /^[A-Z]{3}$/.test(currency) && Boolean(enrollment) &&
+      (Boolean(enrollment.sandboxID) || (!enrollment.ready && (!useVault || Boolean(vaultToken.value.trim()))));
     setupSimulator.disabled = blocked || !simulator || !simulatorConfirmed.checked || !readyToSetup;
-    setupHelp.textContent = readyToSetup ?
-      `Prepare ${enrollment.sandboxID} in ${currency}, deploy its adapter and simulator, and connect Hub callbacks.` :
-      "Sign and validate the simulator certificate and set its currency in Connection Manager to enable setup.";
-    submit.hidden = !mode.value;
-    submit.textContent = simulator ? "Sign simulator certificate" :
-      useRealVault ? "Sign and validate with Vault" : "Upload and validate certificate";
-    const readyToSign = simulator && simulatorConfirmed.checked && (!useVault || vaultToken.value.trim());
+    setupHelp.textContent = enrollment?.ready && !enrollment.sandboxID ?
+      "The existing certificate was issued for a different enrollment path." :
+      currency ? `Set up its certificate and ${currency} ledger accounts, deploy the simulator, and connect Hub callbacks.` :
+      "Set this DFSP’s currency in Connection Manager to continue.";
+    submit.hidden = !real;
+    submit.textContent = useRealVault ? "Sign and validate with Vault" : "Upload and validate certificate";
     const readyToSignReal = useRealVault && caConfirmed.checked && enrollment?.vaultConfigured &&
       (enrollment.csrCommonName || commonName.value.trim());
     const readyToUpload = real && !useRealVault && caConfirmed.checked && leaf.files.length &&
       (root.files.length || (enrollment?.caRegistered && !chain.files.length));
-    submit.disabled = blocked || !enrollment || enrollment.ready ||
-      (!readyToSign && !(enrollment.csr && (readyToSignReal || readyToUpload)));
+    submit.disabled = blocked || !real || !enrollment || enrollment.ready ||
+      !(enrollment.csr && (readyToSignReal || readyToUpload));
   }
 
   function read(action) {
@@ -134,6 +137,16 @@
   }
 
   window.addEventListener("rasul:busy", updateButtons);
+  window.addEventListener("rasul:select-simulator", event => {
+    const choice = [...dfsp.options].find(option => option.value.toLowerCase() === event.detail);
+    if (choice) {
+      dfsp.value = choice.value;
+      dfsp.dispatchEvent(new Event("change"));
+      mode.value = "sign";
+      updateButtons();
+    }
+    dfsp.focus({ preventScroll: true });
+  });
   refresh.addEventListener("click", loadDFSPs);
   dfsp.addEventListener("change", () => {
     mode.value = "";
@@ -173,31 +186,23 @@
     button.addEventListener("click", () => download(enrollment[field], `${dfsp.value}-${filenames[field]}.pem`));
   }
   onboard.addEventListener("click", () => {
-    if (mode.value === "upload") {
-      const currency = dfsp.selectedOptions[0]?.dataset.currency;
-      if (window.confirm(`Onboard ${dfsp.value} in ${currency}? Rasul will publish its certificates and register its Hub ledger accounts with zero opening position and zero debit cap.`)) {
-        runCertificateAction("onboard-real", { confirmed: true, currency });
-      }
-      return;
-    }
-    if (window.confirm(`Publish ${dfsp.value}'s certificate bundle and refresh the IP whitelist in Connection Manager?`)) {
-      runCertificateAction("onboard", { confirmed: true });
+    const currency = dfsp.selectedOptions[0]?.dataset.currency;
+    if (window.confirm(`Onboard ${dfsp.value} in ${currency}? AMDTK will publish its certificates and register its Hub ledger accounts with zero opening position and zero debit cap.`)) {
+      runCertificateAction("onboard-real", { confirmed: true, currency });
     }
   });
   setupSimulator.addEventListener("click", () => {
     const currency = dfsp.selectedOptions[0]?.dataset.currency;
-    if (window.confirm(`Set up ${enrollment.sandboxID} as a sandbox simulator in ${currency}? New ledger accounts start with zero position and zero debit cap.`)) {
-      runCertificateAction("setup-simulator", { confirmed: true, currency });
+    if (window.confirm(`Set up ${dfsp.value} as a sandbox simulator in ${currency}? New ledger accounts start with zero position and zero debit cap.`)) {
+      const token = issuer.value === "vault" ? vaultToken.value.trim() : "";
+      vaultToken.value = "";
+      runCertificateAction("setup-simulator", { confirmed: true, currency, issuer: issuer.value, vaultToken: token });
     }
   });
   form.addEventListener("submit", async event => {
     event.preventDefault();
     if (submit.disabled) return;
-    if (mode.value === "sign") {
-      const token = issuer.value === "vault" ? vaultToken.value.trim() : "";
-      vaultToken.value = "";
-      await runCertificateAction("sign", { issuer: issuer.value, vaultToken: token, confirmed: simulatorConfirmed.checked });
-    } else if (realIssuer.value === "vault") {
+    if (realIssuer.value === "vault") {
       await runCertificateAction("sign-real", {
         commonName: enrollment.csrCommonName ? "" : commonName.value.trim().toLowerCase(),
         confirmed: caConfirmed.checked

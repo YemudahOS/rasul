@@ -48,7 +48,7 @@ type dfspVaultResponse struct{ Root, Chain, Certificate, Error string }
 func (c cluster) callDFSPVault(ctx context.Context, csr, commonName string) (dfspVaultResponse, error) {
 	settings, err := c.vault.validate()
 	if err != nil {
-		return dfspVaultResponse{}, errors.New("configure Connection Manager's Vault in Rasul first")
+		return dfspVaultResponse{}, errors.New("configure Connection Manager's Vault in AMDTK first")
 	}
 	input, err := json.Marshal(map[string]any{"vault": settings, "csr": csr, "commonName": commonName})
 	if err != nil {

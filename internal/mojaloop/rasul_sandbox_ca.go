@@ -29,7 +29,7 @@ func readRasulSandboxCA(path string) (*x509.Certificate, *rsa.PrivateKey, error)
 		return nil, nil, err
 	}
 	if !info.Mode().IsRegular() || (runtime.GOOS != "windows" && info.Mode().Perm()&0077 != 0) {
-		return nil, nil, errors.New("the Rasul simulator CA file must be private and regular")
+		return nil, nil, errors.New("the AMDTK simulator CA file must be private and regular")
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -38,14 +38,14 @@ func readRasulSandboxCA(path string) (*x509.Certificate, *rsa.PrivateKey, error)
 	defer clear(raw)
 	var record rasulSandboxCA
 	if err := json.Unmarshal(raw, &record); err != nil {
-		return nil, nil, errors.New("the Rasul simulator CA file is invalid")
+		return nil, nil, errors.New("the AMDTK simulator CA file is invalid")
 	}
 	defer clear(record.PrivateKey)
 	cert, certErr := x509.ParseCertificate(record.Certificate)
 	key, keyErr := x509.ParsePKCS1PrivateKey(record.PrivateKey)
 	if certErr != nil || keyErr != nil || !cert.IsCA || cert.Subject.CommonName != rasulSandboxCAName ||
 		!key.PublicKey.Equal(cert.PublicKey) || cert.CheckSignatureFrom(cert) != nil {
-		return nil, nil, errors.New("the Rasul simulator CA certificate and key could not be verified")
+		return nil, nil, errors.New("the AMDTK simulator CA certificate and key could not be verified")
 	}
 	return cert, key, nil
 }
@@ -89,20 +89,20 @@ func createRasulSandboxCA(path string) error {
 
 func (d *dashboard) signWithRasulSandboxCA(csr *x509.CertificateRequest, host string, existingCA mcmCA, enrollment mcmEnrollment, progress func(string)) (mcmCA, string, error) {
 	path := d.vaultFile + ".simulator-ca.json"
-	progress("Checking the Rasul sandbox issuer")
+	progress("Checking the AMDTK sandbox issuer")
 	root, key, err := readRasulSandboxCA(path)
 	if errors.Is(err, os.ErrNotExist) && existingCA.Root == "" && existingCA.Chain == "" {
-		progress("Creating the dedicated Rasul sandbox CA")
+		progress("Creating the dedicated AMDTK sandbox CA")
 		if err := createRasulSandboxCA(path); err != nil {
-			return mcmCA{}, "", fmt.Errorf("create the Rasul sandbox CA: %w", err)
+			return mcmCA{}, "", fmt.Errorf("create the AMDTK sandbox CA: %w", err)
 		}
 		root, key, err = readRasulSandboxCA(path)
 	}
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return mcmCA{}, "", errors.New("this DFSP already trusts a CA chain; select its existing issuer or restore the Rasul sandbox CA")
+			return mcmCA{}, "", errors.New("this DFSP already trusts a CA chain; select its existing issuer or restore the AMDTK sandbox CA")
 		}
-		return mcmCA{}, "", fmt.Errorf("read the Rasul sandbox CA: %w", err)
+		return mcmCA{}, "", fmt.Errorf("read the AMDTK sandbox CA: %w", err)
 	}
 	ca := mcmCA{Root: string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: root.Raw}))}
 	if (existingCA.Root != "" || existingCA.Chain != "") && !sameDFSPCA(existingCA, ca) {
@@ -114,7 +114,7 @@ func (d *dashboard) signWithRasulSandboxCA(csr *x509.CertificateRequest, host st
 	now := time.Now()
 	expires := now.Add(simulatorCertLifetime)
 	if now.Before(root.NotBefore) || expires.After(root.NotAfter) {
-		return mcmCA{}, "", errors.New("the Rasul sandbox CA lacks enough remaining validity to sign a simulator certificate")
+		return mcmCA{}, "", errors.New("the AMDTK sandbox CA lacks enough remaining validity to sign a simulator certificate")
 	}
 	progress("Signing the existing CSR for " + host)
 	leaf := &x509.Certificate{

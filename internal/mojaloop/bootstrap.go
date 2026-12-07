@@ -38,7 +38,7 @@ type ubuntuSetup struct {
 
 func newUbuntuSetup(c cluster, managedConfig string) (*ubuntuSetup, string) {
 	if runtime.GOOS != "linux" || helmSHA[runtime.GOARCH] == "" {
-		return nil, "Run Rasul on an Ubuntu amd64 or arm64 server to install K3s and Helm."
+		return nil, "Run AMDTK on an Ubuntu amd64 or arm64 server to install K3s and Helm."
 	}
 	distro, _ := os.ReadFile("/etc/os-release")
 	isUbuntu := false
@@ -50,13 +50,13 @@ func newUbuntuSetup(c cluster, managedConfig string) (*ubuntuSetup, string) {
 		}
 	}
 	if !isUbuntu {
-		return nil, "Run Rasul on Ubuntu to install K3s and Helm."
+		return nil, "Run AMDTK on Ubuntu to install K3s and Helm."
 	}
 	if c.context != "default" || (c.kubeconfig != managedConfig && c.kubeconfig != k3sAdminConfig) {
-		return nil, "Start Rasul with its default local K3s configuration to use server setup."
+		return nil, "Start AMDTK with its default local K3s configuration to use server setup."
 	}
 	if c.kubeconfig == k3sAdminConfig && os.Geteuid() != 0 {
-		return nil, "Use Rasul's default kubeconfig to set up K3s as a non-root operator."
+		return nil, "Use AMDTK's default kubeconfig to set up K3s as a non-root operator."
 	}
 	return &ubuntuSetup{cluster: c, adminConfig: k3sAdminConfig, arch: runtime.GOARCH, root: os.Geteuid() == 0, find: findTool}, ""
 }
@@ -230,7 +230,7 @@ func writeKubeconfig(path string, config []byte) error {
 	switch {
 	case err == nil:
 		if !bytes.Equal(config, existing) {
-			return fmt.Errorf("%s differs from the local K3s admin kubeconfig; inspect it or start Rasul with the K3s admin path", path)
+			return fmt.Errorf("%s differs from the local K3s admin kubeconfig; inspect it or start AMDTK with the K3s admin path", path)
 		}
 		info, err := os.Stat(path)
 		if err != nil {

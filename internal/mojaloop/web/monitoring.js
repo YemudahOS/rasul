@@ -14,6 +14,8 @@
   const credentials = document.querySelector("#grafana-credentials");
   const username = document.querySelector("#grafana-user");
   const password = document.querySelector("#grafana-password");
+  const passwordToggle = document.querySelector("#grafana-password-toggle");
+  const copyStatus = document.querySelector("#grafana-copy-status");
   let status;
   let access;
   let updating = false;
@@ -31,7 +33,7 @@
     const configured = deployment === "deployed";
     const readyTargets = (status?.targets || []).filter(target => target.health === "up").length;
     const canRetry = configured && (!ready || !readyTargets);
-    install.hidden = configured && !canRetry;
+    install.hidden = deployment !== "failed" && !canRetry;
     install.disabled = operationBusy || !status?.canInstall ||
       !(["missing", "failed"].includes(deployment) || canRetry);
     install.textContent = deployment === "failed" || canRetry ? "Retry monitoring" : "Install monitoring";
@@ -39,7 +41,7 @@
       deployment === "missing" ? "Not installed" : deployment === "conflict" ? "Unexpected Helm release" : deployment || "Unavailable";
     health.textContent = configured ?
       `Grafana ${ready ? "ready" : "unavailable"} · Prometheus ${status.prometheusHealthy ? "ready" : "unavailable"} · ${readyTargets}/${status.targets?.length || 0} ${dfsp ? "adapter" : "Hub"} targets up` :
-      (dfsp ? "Install Grafana and Prometheus after the local adapter is running." : "Install Grafana and Prometheus after the Hub switch is deployed.");
+      (dfsp ? "Enable monitoring in Adapter configuration." : "Enable monitoring in Deploy Hub.");
     targets.replaceChildren(...(status?.targets || []).map(target => {
       const item = document.createElement("li");
       item.textContent = `${target.service} · ${target.health}`;
@@ -112,20 +114,51 @@
   });
   login.addEventListener("click", async () => {
     showError();
+    login.disabled = true;
     try {
       const data = await request("/api/monitoring/credentials", {
         method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
       });
       username.value = data.username;
       password.value = data.password;
+      setPasswordVisible(false);
+      copyStatus.textContent = "";
       credentials.showModal();
     } catch (failure) {
       showError(failure.message);
+    } finally {
+      login.disabled = false;
     }
   });
+
+  function setPasswordVisible(visible) {
+    password.type = visible ? "text" : "password";
+    passwordToggle.textContent = visible ? "Hide" : "Show";
+    passwordToggle.setAttribute("aria-label", visible ? "Hide Grafana password" : "Show Grafana password");
+  }
+
+  passwordToggle.addEventListener("click", () => setPasswordVisible(password.type === "password"));
+  for (const button of credentials.querySelectorAll("[data-copy-credential]")) {
+    button.addEventListener("click", async () => {
+      const field = document.getElementById(button.dataset.copyCredential);
+      const copied = field === username ? "Username" : "Password";
+      try {
+        await navigator.clipboard.writeText(field.value);
+        if (credentials.open) copyStatus.textContent = `${copied} copied.`;
+      } catch {
+        if (!credentials.open) return;
+        if (field === password) setPasswordVisible(true);
+        field.focus();
+        field.select();
+        copyStatus.textContent = `${copied} selected. Use your device’s copy shortcut.`;
+      }
+    });
+  }
   credentials.addEventListener("close", () => {
     username.value = "";
     password.value = "";
+    setPasswordVisible(false);
+    copyStatus.textContent = "";
   });
   window.addEventListener("rasul:busy", event => {
     operationBusy = event.detail;

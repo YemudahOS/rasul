@@ -63,7 +63,7 @@ vault operator init -format=json -key-shares=3 -key-threshold=2 -pgp-keys="$dir/
 			return errors.New("Vault did not return the expected PGP-encrypted recovery material")
 		}
 		if err := writeSettings(path, encrypted); err != nil {
-			return errors.New("Vault initialized, but Rasul could not save the encrypted recovery download")
+			return errors.New("Vault initialized, but AMDTK could not save the encrypted recovery download")
 		}
 		progress("Vault initialized. Download the PGP-encrypted recovery material from the Vault section.")
 		return nil

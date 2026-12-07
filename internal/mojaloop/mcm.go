@@ -87,7 +87,7 @@ func (c cluster) applyMCMValues(ctx context.Context, values string, recovery *mc
 
 func (d *dashboard) mcmValuesPath() (string, error) {
 	if d.mcmValues == "" {
-		return "", errors.New("start Rasul with -mcm-values to enable installation")
+		return "", errors.New("start AMDTK with -mcm-values to enable installation")
 	}
 	path, err := localMojaloopFile("mcm-values", d.mcmValues)
 	if err != nil {
@@ -124,7 +124,7 @@ func (c cluster) applyMCM(ctx context.Context, values string, recovery *mcmRevis
 			}
 		}
 		if !matches {
-			return errors.New("Connection Manager Helm state changed; refresh Rasul before retrying")
+			return errors.New("Connection Manager Helm state changed; refresh AMDTK before retrying")
 		}
 		action, err = "upgrade", nil
 	}

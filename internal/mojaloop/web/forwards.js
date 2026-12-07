@@ -1,5 +1,7 @@
 const forwardPanels = new Map([...document.querySelectorAll("[data-forward]")]
   .map(panel => [panel.dataset.forward, panel]));
+const serviceLinks = [...document.querySelectorAll("[data-forward-link]")]
+  .map(link => ({ link, fallback: link.getAttribute("href") }));
 const forwardPending = new Set();
 const forwardStates = { stopped: "Stopped", starting: "Starting…", running: "Running", stopping: "Stopping…", failed: "Failed" };
 let forwardPollVersion = 0;
@@ -22,8 +24,11 @@ function showForward(panel, state, error) {
   const pendingMCM = isMCM && mcm?.startsWith("pending-");
   const start = panel.querySelector("[data-action=start]");
   const stop = panel.querySelector("[data-action=stop]");
-  panel.querySelector(".forward-state").textContent = missingMCM ? "Not installed" :
+  const badge = panel.querySelector(".forward-state");
+  badge.textContent = missingMCM ? "Not installed" :
     installedMCM ? "Installed" : retryMCM ? "Install failed" : pendingMCM ? "Helm " + mcm : forwardStates[state] || "Unavailable";
+  badge.dataset.state = retryMCM || state === "failed" ? "failed" :
+    installedMCM || state === "running" ? "ready" : state ? "pending" : "failed";
   start.hidden = installedMCM;
   stop.hidden = installedMCM;
   start.disabled = busy || missingMCM || retryMCM || pendingMCM || !["stopped", "failed"].includes(state);
@@ -44,19 +49,16 @@ function showForward(panel, state, error) {
 function showBrowserServices() {
   const toolkitHelp = document.querySelector("#toolkit-status");
   const mcmHelp = document.querySelector("#mcm-install-help");
-  allowToolkitConfiguration(browserServices.toolkit === "installed" && Boolean(browserAccess.toolkitURL));
   if (browserServices.toolkit === "missing") {
     toolkitHelp.textContent = "Toolkit services are missing from the configured Hub namespace.";
   } else if (browserServices.toolkit === "installed") {
     toolkitHelp.textContent = browserAccess.proxied && !browserAccess.toolkitURL ?
-      "Toolkit services found. Configure its HTTPS route and -toolkit-url to open it here." : "Toolkit services found.";
+      "Enter the Testing Toolkit HTTPS address in Deploy Hub." : "";
   } else {
     toolkitHelp.textContent = "Toolkit services could not be checked.";
   }
-  const mcm = browserServices.mcm;
+  const mcm = browserServices.mcm || "unavailable";
   const pendingMCM = mcm.startsWith("pending-");
-  document.querySelector("#install-mcm").hidden = mcm === "installed" || mcm === "legacy" || pendingMCM;
-  allowMCMInstall(mcm === "missing" || mcm === "failed", browserServices.mcmInstall);
   allowMCMRepair(browserServices.mcmRepair);
   if (pendingMCM) {
     mcmHelp.textContent = browserServices.mcmRepair ?
@@ -66,12 +68,10 @@ function showBrowserServices() {
   }
   switch (mcm) {
     case "missing":
-      mcmHelp.textContent = browserServices.mcmInstall ? "Ready to install using the server's Helm values." :
-        "Enter Helm values here to install Connection Manager.";
+      mcmHelp.textContent = "Select Connection Manager in Deploy Hub.";
       break;
     case "installed":
-      mcmHelp.textContent = browserAccess.mcmURL ? "Use the shared Traefik forward if the HTTPS route points to port 8080." :
-        "Set -mcm-url to link to the configured Connection Manager HTTPS route.";
+      mcmHelp.textContent = browserAccess.mcmURL ? "" : "Enter the Connection Manager HTTPS address in Deploy Hub.";
       break;
     case "legacy":
       mcmHelp.textContent = "MCM operator · Port 8181";
@@ -94,16 +94,9 @@ async function refreshForwards() {
   try {
     if (!browserAccess) {
       browserAccess = await request("/api/browser-access");
-      if (browserAccess.toolkitURL) {
-        document.querySelector("[data-forward-link=toolkit]").href = browserAccess.toolkitURL;
-      }
-      if (browserAccess.mcmURL) {
-        document.querySelector("[data-forward-link=mcm]").href = browserAccess.mcmURL;
-      }
-      if (browserAccess.proxied) {
-        document.querySelector("#browser-access-help").textContent = browserAccess.toolkitURL ?
-          "The Testing Toolkit opens through its configured HTTPS route. View Hub participants directly in Rasul." :
-          "View Hub participants directly in Rasul. Configure a Testing Toolkit HTTPS route and -toolkit-url to open it remotely.";
+      for (const { link, fallback } of serviceLinks) {
+        link.href = browserAccess[link.dataset.forwardLink + "URL"] || fallback;
+        link.querySelector("[data-link-host]").textContent = new URL(link.href).host;
       }
     }
     if (Date.now() >= serviceCheckDue) {

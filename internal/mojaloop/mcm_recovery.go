@@ -85,7 +85,7 @@ func (c cluster) prepareMCMRetry(ctx context.Context, rev mcmRevision, progress 
 	}
 	if latest.Revision != rev.Revision || latest.Status != rev.Status || latest.Chart != rev.Chart ||
 		!latest.retryable(time.Now(), c.timeout) {
-		return errors.New("Connection Manager Helm state changed; refresh Rasul before retrying")
+		return errors.New("Connection Manager Helm state changed; refresh AMDTK before retrying")
 	}
 	if !mcmPending(rev.Status) {
 		return nil
@@ -112,7 +112,7 @@ func (c cluster) prepareMCMRetry(ctx context.Context, rev mcmRevision, progress 
 	// The resourceVersion in the patch prevents overwriting a concurrent Helm update.
 	if _, err := c.kubectl(ctx, nil, "--namespace", mcmNamespace, "patch", "secret", name,
 		"--type=merge", "--patch-file", file.Name(), "-o", "name"); err != nil {
-		return errors.New("could not update the interrupted Helm revision; refresh Rasul and check for concurrent changes")
+		return errors.New("could not update the interrupted Helm revision; refresh AMDTK and check for concurrent changes")
 	}
 	return nil
 }
@@ -163,7 +163,7 @@ func interruptedMCMReleasePatch(raw []byte, rev mcmRevision) ([]byte, error) {
 		return nil, errors.New(invalid)
 	}
 	info["status"] = json.RawMessage(`"failed"`)
-	info["description"] = json.RawMessage(`"Interrupted Connection Manager operation marked failed by Rasul for retry"`)
+	info["description"] = json.RawMessage(`"Interrupted Connection Manager operation marked failed by AMDTK for retry"`)
 	payload["info"], _ = json.Marshal(info)
 	record, err = json.Marshal(payload)
 	if err != nil {

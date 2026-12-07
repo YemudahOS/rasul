@@ -307,19 +307,29 @@ func (d *dashboard) grafanaCredentials(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"username": string(secret.Data["admin-user"]), "password": string(secret.Data["admin-password"])})
 }
 
-func (d *dashboard) monitoringURL() string {
+type monitoringAccess struct {
+	URL         string `json:"url"`
+	KeepForward bool   `json:"keepForward,omitempty"`
+}
+
+func (d *dashboard) monitoringAccess() monitoringAccess {
 	path := d.monitoringSettingsPath()
+	var settings monitoringAccess
 	if path == "" {
-		return ""
+		return settings
 	}
-	var settings struct{ URL string }
 	raw, err := os.ReadFile(path)
 	if err == nil && json.Unmarshal(raw, &settings) == nil {
 		if parsed, err := parsePublicOrigin(settings.URL); err == nil {
-			return parsed.url
+			settings.URL = parsed.url
+			return settings
 		}
 	}
-	return ""
+	return monitoringAccess{}
+}
+
+func (d *dashboard) monitoringURL() string {
+	return d.monitoringAccess().URL
 }
 
 func (d *dashboard) monitoringSettingsPath() string {
@@ -342,18 +352,27 @@ func (d *dashboard) saveMonitoringAccess(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "could not read the Grafana HTTPS address"})
 		return
 	}
-	origin, err := parsePublicOrigin(strings.TrimSpace(req.URL))
-	env := d.environment()
-	if err != nil || (origin.host != "" && (origin.host == d.publicOrigin.host || origin.url == env.ToolkitURL || origin.url == env.MCMURL)) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "use a separate HTTPS origin for Grafana"})
+	address, err := d.validateMonitoringOrigin(req.URL, d.environment())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := writeSettings(path, map[string]string{"url": origin.url}); err != nil {
+	settings := d.monitoringAccess()
+	settings.URL = address
+	if err := writeSettings(path, settings); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the Grafana HTTPS address"})
 		return
 	}
-	if origin.url != "" {
+	if address != "" {
 		d.activeForwards().set("grafana", "start")
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"url": origin.url})
+	writeJSON(w, http.StatusOK, map[string]string{"url": address})
+}
+
+func (d *dashboard) validateMonitoringOrigin(address string, env environmentSettings) (string, error) {
+	origin, err := parsePublicOrigin(strings.TrimSpace(address))
+	if err != nil || (origin.host != "" && (origin.host == d.publicOrigin.host || origin.url == env.ToolkitURL || origin.url == env.MCMURL)) {
+		return "", errors.New("use a separate HTTPS origin for Grafana")
+	}
+	return origin.url, nil
 }

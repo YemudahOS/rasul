@@ -5,6 +5,9 @@ const error = document.querySelector("#dfsp-error");
 const state = document.querySelector("#dfsp-state");
 const logs = document.querySelector("#dfsp-log");
 const clientTLS = document.querySelector("#dfsp-client-tls");
+const splitGateway = document.querySelector("#dfsp-split-gateway");
+const separateGateways = document.querySelector("#dfsp-separate-gateways");
+const grafanaAddress = document.querySelector("#dfsp-grafana-address");
 let status;
 let busy = false;
 
@@ -31,14 +34,29 @@ function showClientTLS() {
   for (const input of clientTLS.querySelectorAll("input")) input.disabled = clientTLS.hidden;
 }
 
+function showDeployOptions() {
+  separateGateways.hidden = !splitGateway.checked;
+  form.elements.gatewayURL.disabled = splitGateway.checked;
+  form.elements.gatewayURL.closest("label").hidden = splitGateway.checked;
+  for (const input of separateGateways.querySelectorAll("input")) input.disabled = !splitGateway.checked;
+  grafanaAddress.hidden = !form.elements.monitoring.checked;
+  form.elements.grafanaURL.disabled = grafanaAddress.hidden;
+}
+
 async function loadStatus(fill = false) {
   status = await request("/api/dfsp-operator");
   const settings = status.settings;
   if (fill && settings.dfsp) {
     for (const [name, value] of Object.entries(settings)) {
-      if (name === "mutualTLS") form.elements[name].checked = value;
-      else form.elements[name].value = Array.isArray(value) ? value.join(", ") : value;
+      const field = form.elements[name];
+      if (!field) continue;
+      if (field.type === "checkbox") field.checked = value;
+      else field.value = Array.isArray(value) ? value.join(", ") : value;
     }
+    splitGateway.checked = new Set([settings.als, settings.quotes, settings.transfers, settings.transactions]).size > 1;
+    form.elements.gatewayURL.value = splitGateway.checked ? "" : settings.als || "";
+    form.elements.grafanaURL.value = status.grafanaURL || "";
+    showDeployOptions();
     showClientTLS();
   }
   form.elements.dfsp.readOnly = Boolean(settings.dfsp);
@@ -90,6 +108,15 @@ async function submitOperation(path, payload) {
 }
 
 form.elements.mutualTLS.addEventListener("change", showClientTLS);
+splitGateway.addEventListener("change", () => {
+  if (splitGateway.checked) {
+    for (const name of ["als", "quotes", "transfers", "transactions"]) {
+      if (!form.elements[name].value) form.elements[name].value = form.elements.gatewayURL.value;
+    }
+  }
+  showDeployOptions();
+});
+form.elements.monitoring.addEventListener("change", showDeployOptions);
 form.addEventListener("submit", async event => {
   event.preventDefault();
   if (busy) return;
@@ -105,11 +132,13 @@ form.addEventListener("submit", async event => {
   }
   values.callbackSources = values.callbackSources.split(",").map(value => value.trim()).filter(Boolean);
   values.mutualTLS = form.elements.mutualTLS.checked;
+  values.monitoring = form.elements.monitoring.checked;
   await submitOperation("/api/dfsp-operator/deploy", values);
 });
 stop.addEventListener("click", () => submitOperation("/api/dfsp-operator/stop", {}));
 
 showClientTLS();
+showDeployOptions();
 (async () => {
   await watchOperation();
   await loadStatus(true);

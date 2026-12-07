@@ -16,14 +16,21 @@ import (
 )
 
 type dfspTestRun struct {
-	ID        string    `json:"id"`
-	Payer     string    `json:"payer"`
-	Payee     string    `json:"payee"`
-	Currency  string    `json:"currency"`
-	Amount    string    `json:"amount"`
-	Status    string    `json:"status"`
-	ExpiresAt time.Time `json:"expiresAt"`
-	UpdatedAt time.Time `json:"updatedAt,omitempty"`
+	ID        string     `json:"id"`
+	Payer     string     `json:"payer"`
+	Payee     string     `json:"payee"`
+	Currency  string     `json:"currency"`
+	Amount    string     `json:"amount"`
+	Fee       *testMoney `json:"fee,omitempty"`
+	Receive   *testMoney `json:"receive,omitempty"`
+	Status    string     `json:"status"`
+	ExpiresAt time.Time  `json:"expiresAt"`
+	UpdatedAt time.Time  `json:"updatedAt,omitempty"`
+}
+
+type testMoney struct {
+	Currency string `json:"currency"`
+	Amount   string `json:"amount"`
 }
 
 type outboundTestTransfer struct {
@@ -31,8 +38,9 @@ type outboundTestTransfer struct {
 	To                                            struct{ FspID string }
 	QuoteResponse                                 struct {
 		Body struct {
-			Expiration     time.Time
-			TransferAmount struct{ Currency, Amount string }
+			Expiration                      time.Time
+			TransferAmount                  testMoney
+			PayeeFspFee, PayeeReceiveAmount *testMoney
 		}
 	}
 	Fulfil struct {
@@ -168,7 +176,7 @@ func (d *dashboard) quoteDFSPTest(ctx context.Context, req dfspTestRequest, t df
 		"to":         map[string]string{"idType": "MSISDN", "idValue": req.PayeePhone},
 		"amountType": "SEND", "amount": req.Amount, "currency": req.Currency,
 		"transactionType": "TRANSFER", "initiatorType": "CONSUMER", "homeTransactionId": ref,
-		"note": "Rasul DFSP sandbox transfer",
+		"note": "AMDTK DFSP sandbox transfer",
 	}
 	var quote outboundTestTransfer
 	if _, err := t.request(ctx, adapter, "Resolve and prepare a test transfer", "POST", "/transfers", payload, nil, &quote); err != nil {
@@ -200,7 +208,8 @@ func (d *dashboard) quoteDFSPTest(ctx context.Context, req dfspTestRequest, t df
 		return errors.New("the quote has already expired")
 	}
 	run := &dfspTestRun{ID: id, Payer: req.Payer, Payee: req.Payee, Currency: req.Currency,
-		Amount: amount.Amount, Status: "QUOTED", ExpiresAt: expires}
+		Amount: amount.Amount, Fee: quote.QuoteResponse.Body.PayeeFspFee, Receive: quote.QuoteResponse.Body.PayeeReceiveAmount,
+		Status: "QUOTED", ExpiresAt: expires}
 	if err := d.saveDFSPTestRun(run); err != nil {
 		return err
 	}
@@ -262,6 +271,9 @@ func (d *dashboard) finishDFSPTest(ctx context.Context, req dfspTestRequest, t d
 		}
 	}
 	t.result.Message = "Hub transfer state is " + state + "."
+	if req.Action == "confirm" && state != "COMMITTED" {
+		return fmt.Errorf("expected COMMITTED, received %s", state)
+	}
 	return nil
 }
 

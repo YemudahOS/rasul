@@ -47,7 +47,7 @@ func dashboardRole(path, requested string, existingHub bool) (string, error) {
 	}
 	var saved string
 	if json.Unmarshal(raw, &saved) != nil || saved != roleHub && saved != roleDFSP {
-		return "", errors.New("invalid saved Rasul dashboard role")
+		return "", errors.New("invalid saved AMDTK dashboard role")
 	}
 	if requested != "" && requested != saved {
 		return "", errors.New("requested dashboard role conflicts with the role already selected on this server")
@@ -64,6 +64,7 @@ func (d *dashboard) currentRole() string {
 func serveDashboardAssets(mux *http.ServeMux, static fs.FS, page, script string) {
 	files := http.FileServerFS(static)
 	mux.Handle("GET /styles.css", files)
+	mux.Handle("GET /geist.woff2", files)
 	mux.Handle("GET /"+script, files)
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.ServeFileFS(w, r, static, page)
@@ -86,7 +87,7 @@ func (d *dashboard) startupRoutes(static fs.FS) *http.ServeMux {
 			return
 		}
 		if err := writeSettings(d.roleFile, req.Role); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the Rasul dashboard role"})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the AMDTK dashboard role"})
 			return
 		}
 		d.role = req.Role
