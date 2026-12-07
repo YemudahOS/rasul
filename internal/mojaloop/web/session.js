@@ -14,8 +14,8 @@
   const header = document.querySelector(".top-inner");
   fetch("/auth/session")
     .then(response => response.ok ? response.json() : {})
-    .then(({keycloak}) => {
-      if (!keycloak || !header) return;
+    .then(({signOut}) => {
+      if (!signOut || !header) return;
       const button = document.createElement("button");
       button.type = "button";
       button.className = "session-sign-out secondary";

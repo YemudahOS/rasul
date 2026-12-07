@@ -3,7 +3,6 @@ package mojaloop
 import (
 	"context"
 	"crypto/sha256"
-	"crypto/subtle"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -51,12 +50,15 @@ type dashboard struct {
 	mu                   sync.Mutex
 	latest               operation
 	testingMu            sync.Mutex
+	sessionMu            sync.Mutex
+	operatorSessions     map[string]time.Time
 }
 
 func newDashboard(ctx context.Context, target cluster, password string) *dashboard {
 	d := &dashboard{
 		context: ctx, cluster: target, password: sha256.Sum256([]byte(password)), role: roleHub,
-		forwards: newForwardManager(ctx, target.runPortForward),
+		forwards:         newForwardManager(ctx, target.runPortForward),
+		operatorSessions: make(map[string]time.Time),
 	}
 	d.dfspForwards = newScopedForwardManager(ctx, func(ctx context.Context, f forwardTarget, ready func()) error {
 		return d.dfsp.runPortForward(ctx, f, ready)
@@ -141,27 +143,55 @@ func (d *dashboard) routes() http.Handler {
 			d.runTTKScenario(w, r)
 			return
 		}
+		session := false
 		if d.keycloak != nil {
 			if !d.keycloak.authorize(w, r, origin, d.publicOrigin.url, files) {
 				return
 			}
-		} else if !d.basicAuthorized(r) {
-			basicChallenge(w)
-			return
+			session = true
+		} else {
+			switch {
+			case r.Method == http.MethodPost && r.URL.Path == "/auth/login":
+				d.signInOperator(w, r, origin)
+				return
+			case r.Method == http.MethodGet && r.URL.Path == "/auth/signed-out":
+				operatorSignInPage(w, http.StatusOK, "You signed out of AMDTK.")
+				return
+			case r.Method == http.MethodGet && (r.URL.Path == "/styles.css" || r.URL.Path == "/geist.woff2"):
+				files.ServeHTTP(w, r)
+				return
+			}
+			session = d.browserSession(r, origin)
+			navigation := r.Method == http.MethodGet && !strings.HasPrefix(r.URL.Path, "/api/") &&
+				(r.URL.Path == "/" || r.Header.Get("Sec-Fetch-Mode") == "navigate" || strings.Contains(r.Header.Get("Accept"), "text/html"))
+			browser := r.Header.Get("Sec-Fetch-Mode") != "" || strings.Contains(r.Header.Get("Accept"), "text/html")
+			if user, password, ok := r.BasicAuth(); !session && (browser || !ok || !d.operatorAuthorized(user, password)) {
+				if navigation {
+					operatorSignInPage(w, http.StatusUnauthorized, "")
+				} else {
+					writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in to AMDTK"})
+				}
+				return
+			}
 		}
 		if r.Method == http.MethodPost || r.Method == http.MethodPut {
-			origins := r.Header.Values("Origin")
-			if len(origins) != 1 || origins[0] != origin {
+			if !dashboardOriginMatches(r, origin) {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "submit changes from the dashboard"})
 				return
 			}
 		}
 		switch {
-		case d.keycloak != nil && r.Method == http.MethodPost && r.URL.Path == "/auth/logout":
-			d.keycloak.signOut(w, r)
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/logout":
+			if d.keycloak != nil {
+				d.keycloak.signOut(w, r)
+			} else if session {
+				d.signOutOperator(w, r, origin)
+			} else {
+				writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "No active browser session."})
+			}
 			return
 		case r.Method == http.MethodGet && r.URL.Path == "/auth/session":
-			writeJSON(w, http.StatusOK, map[string]bool{"keycloak": d.keycloak != nil})
+			writeJSON(w, http.StatusOK, map[string]bool{"keycloak": d.keycloak != nil, "signOut": session})
 			return
 		case r.Method == http.MethodGet && r.URL.Path == "/session.js":
 			files.ServeHTTP(w, r)
@@ -176,17 +206,6 @@ func (d *dashboard) routes() http.Handler {
 			startup.ServeHTTP(w, r)
 		}
 	})
-}
-
-func (d *dashboard) basicAuthorized(r *http.Request) bool {
-	user, pass, ok := r.BasicAuth()
-	hash := sha256.Sum256([]byte(pass))
-	return ok && user == "operator" && subtle.ConstantTimeCompare(hash[:], d.password[:]) == 1
-}
-
-func basicChallenge(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Basic realm="AMDTK Mojaloop"`)
-	http.Error(w, "sign in to AMDTK", http.StatusUnauthorized)
 }
 
 func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
