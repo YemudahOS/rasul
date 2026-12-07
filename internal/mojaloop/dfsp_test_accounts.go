@@ -2,6 +2,7 @@ package mojaloop
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -63,44 +64,6 @@ func (t dfspTestClient) account(ctx context.Context, dfsp, currency string) (tes
 		}
 	}
 	return acct, fmt.Errorf("%s needs a net debit cap in %s", dfsp, currency)
-}
-
-func (t dfspTestClient) check(ctx context.Context, req dfspTestRequest) error {
-	for _, id := range []string{req.Payer, req.Payee} {
-		if _, err := t.request(ctx, testSimulator(id, "scheme-adapter"), "Check "+id+" adapter", "GET", "/", nil, nil, nil); err != nil {
-			return err
-		}
-		acct, err := t.account(ctx, id, req.Currency)
-		if err != nil {
-			return err
-		}
-		t.result.Accounts = append(t.result.Accounts, acct)
-		if err := t.checkCallbacks(ctx, id); err != nil {
-			return err
-		}
-	}
-	if _, err := t.testOracles(ctx); err != nil {
-		return err
-	}
-	t.result.Message = "Both adapters and Hub callbacks are ready. Review the payer’s debit cap and settlement balance before submitting a transfer."
-	return nil
-}
-
-func (t dfspTestClient) checkCallbacks(ctx context.Context, id string) error {
-	var records []endpoint
-	if err := t.ledger(ctx, "Check "+id+" callbacks", "GET", "/participants/"+id+"/endpoints", nil, &records); err != nil {
-		return err
-	}
-	byType := map[string]string{}
-	for _, record := range records {
-		byType[record.Type] = record.Value
-	}
-	for _, want := range sandboxCallbacks {
-		if byType[want.Type] != "http://"+simulatorHost(id)+":4000"+want.Value {
-			return fmt.Errorf("%s is missing its configured Hub callback %s", id, want.Type)
-		}
-	}
-	return nil
 }
 
 func amountRat(value json.Number) (*big.Rat, error) {
@@ -229,4 +192,14 @@ func (d *dashboard) fundDFSPTest(ctx context.Context, req dfspTestRequest, t dfs
 	t.result.Accounts = []testAccount{acct}
 	t.result.Message = "The payer has the requested sandbox liquidity and debit cap."
 	return nil
+}
+
+func testID() (string, error) {
+	var id [16]byte
+	if _, err := rand.Read(id[:]); err != nil {
+		return "", err
+	}
+	id[6] = (id[6] & 0x0f) | 0x40
+	id[8] = (id[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]), nil
 }

@@ -78,7 +78,6 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("POST /api/dfsps/real-adapter", d.connectRealAdapter)
 	mux.HandleFunc("GET /api/dfsps/adapter-namespaces", d.listAdapterNamespaces)
 	mux.HandleFunc("GET /api/dfsp-testing", d.dfspTestingInventory)
-	mux.HandleFunc("GET /api/dfsp-testing/runs", d.dfspTestingRuns)
 	mux.HandleFunc("POST /api/dfsp-testing", d.dfspTesting)
 	mux.HandleFunc("POST /api/dfsp-testing/collections", d.exportTTKCollection)
 	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
@@ -139,10 +138,6 @@ func (d *dashboard) routes() http.Handler {
 			return
 		}
 		role := d.currentRole()
-		if role == roleHub && r.Method == http.MethodPost && r.URL.Path == ttkScenarioPath && origin == d.publicOrigin.url {
-			d.runTTKScenario(w, r)
-			return
-		}
 		session := false
 		if d.keycloak != nil {
 			if !d.keycloak.authorize(w, r, origin, d.publicOrigin.url, files) {

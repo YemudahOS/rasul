@@ -1,30 +1,21 @@
 package mojaloop
 
 import (
-	"context"
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"net/http"
-	"os"
-	"path/filepath"
+	"net/url"
 	"regexp"
 	"strings"
-	"time"
 )
 
-const ttkScenarioBase = "/api/dfsp-testing/ttk"
-const ttkScenarioPath = ttkScenarioBase + "/scenarios"
-const ttkGrantLifetime = 24 * time.Hour
-
 var ttkCollectionName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 _-]{0,79}$`)
+var ttkTestMSISDN = regexp.MustCompile(`^[1-9][0-9]{0,14}$`)
 
-type ttkTestGrant struct {
-	Request   dfspTestRequest
-	ExpiresAt time.Time
+type ttkCollectionRequest struct {
+	Template, CollectionName             string
+	Payer, Payee, PayerPhone, PayeePhone string
+	Currency, Amount                     string
+	PartyURL, QuoteURL, TransferURL      string
 }
 
 type ttkCollection struct {
@@ -34,218 +25,164 @@ type ttkCollection struct {
 }
 
 type ttkTestCase struct {
+	BreakOnError bool              `json:"breakOnError"`
 	ID           int               `json:"id"`
 	Name         string            `json:"name"`
 	Meta         map[string]string `json:"meta"`
 	FileInfo     map[string]any    `json:"fileInfo"`
-	BreakOnError bool              `json:"breakOnError"`
+	Options      map[string]bool   `json:"options"`
 	Requests     []map[string]any  `json:"requests"`
 }
 
-func (d *dashboard) exportTTKCollection(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		dfspTestRequest
-		CollectionName string `json:"collectionName"`
-		BothDirections bool   `json:"bothDirections"`
+func (c cluster) ttkServiceURLs() map[string]string {
+	return map[string]string{
+		"partyURL":    "http://" + c.switchService("account-lookup-service"),
+		"quoteURL":    "http://" + c.switchService("quoting-service"),
+		"transferURL": "http://" + c.switchService("ml-api-adapter-service"),
 	}
-	if !decodeRequest(w, r, &input) {
+}
+
+func ttkServiceURL(value, fallback string) string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return fallback
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.ForceQuery || u.RawQuery != "" ||
+		strings.ContainsAny(value, "{}#") || (u.EscapedPath() != "" && u.EscapedPath() != "/") {
+		return ""
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !strings.HasSuffix(u.Hostname(), ".svc.cluster.local")) {
+		return ""
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+func (d *dashboard) exportTTKCollection(w http.ResponseWriter, r *http.Request) {
+	var req ttkCollectionRequest
+	if !decodeRequest(w, r, &req) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid Testing Toolkit collection settings"})
 		return
 	}
-	req := input.dfspTestRequest
-	req.Action = "quote"
-	name := strings.TrimSpace(input.CollectionName)
+	switch req.Template {
+	case "party-lookup", "quote", "transfer":
+	default:
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "select Party lookup, Quote, or End-to-end transfer"})
+		return
+	}
+	if !dfspID.MatchString(req.Payer) || !dfspID.MatchString(req.Payee) || req.Payer == req.Payee || !ttkTestMSISDN.MatchString(req.PayeePhone) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter different Toolkit sender and recipient DFSP IDs and a valid recipient test MSISDN"})
+		return
+	}
+	if req.Template != "party-lookup" {
+		if !ttkTestMSISDN.MatchString(req.PayerPhone) || req.PayerPhone == req.PayeePhone || !ledgerCurrency.MatchString(req.Currency) || !validTestAmount(req.Amount) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter a different sender test MSISDN, a three-letter currency, and a positive test amount"})
+			return
+		}
+		amount, _ := amountRat(json.Number(req.Amount))
+		req.Amount = ledgerDecimal(amount)
+	}
+	defaults := d.cluster.ttkServiceURLs()
+	req.PartyURL = ttkServiceURL(req.PartyURL, defaults["partyURL"])
+	req.QuoteURL = ttkServiceURL(req.QuoteURL, defaults["quoteURL"])
+	req.TransferURL = ttkServiceURL(req.TransferURL, defaults["transferURL"])
+	if req.PartyURL == "" || (req.Template != "party-lookup" && req.QuoteURL == "") || (req.Template == "transfer" && req.TransferURL == "") {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enter a sandbox Hub HTTPS origin or an internal Kubernetes service origin for each request"})
+		return
+	}
+	name := strings.TrimSpace(req.CollectionName)
 	if name == "" {
-		name = req.Payer + "-" + req.Payee + "-" + strings.ToLower(req.Currency) + "-smoke"
+		name = req.Payer + "-" + req.Payee + "-" + req.Template
 	}
-	if !req.valid() || !ttkCollectionName.MatchString(name) {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "check the sandbox DFSPs, test numbers, currency, and amount. Use letters, digits, spaces, hyphens, or underscores in the collection name."})
+	if !ttkCollectionName.MatchString(name) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "use up to 80 letters, digits, spaces, hyphens, or underscores in the collection name"})
 		return
 	}
-	if d.publicOrigin.url == "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "configure AMDTK’s HTTPS dashboard URL before exporting a Toolkit collection"})
-		return
-	}
-	if !d.testingMu.TryLock() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "another DFSP test action is running"})
-		return
-	}
-	defer d.testingMu.Unlock()
-	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
-	defer cancel()
-	if err := d.validateTTKPair(ctx, req); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-		return
-	}
-	amount, _ := amountRat(json.Number(req.Amount))
-	req.Amount = ledgerDecimal(amount)
-	directions := []dfspTestRequest{req}
-	if input.BothDirections {
-		req.Payer, req.Payee = req.Payee, req.Payer
-		req.PayerPhone, req.PayeePhone = req.PayeePhone, req.PayerPhone
-		directions = append(directions, req)
-	}
-	collection, err := d.createTTKCollection(name, directions)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the temporary collection run permissions"})
-		return
-	}
-	w.Header().Set("Content-Disposition", `attachment; filename="`+strings.ReplaceAll(name, " ", "-")+`.json"`)
-	writeJSON(w, http.StatusOK, collection)
+	filename := strings.ReplaceAll(name, " ", "-") + ".json"
+	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	writeJSON(w, http.StatusOK, nativeTTKCollection(name, filename, req))
 }
 
-func (d *dashboard) validateTTKPair(ctx context.Context, req dfspTestRequest) error {
-	rows, err := d.cluster.managedTestAdapters(ctx)
-	if err != nil {
-		return err
+func nativeTTKCollection(name, filename string, req ttkCollectionRequest) ttkCollection {
+	lookup := ttkRequest("lookup", "Look up the recipient", "Resolve the test MSISDN through the Hub and verify the recipient DFSP.", req.PartyURL,
+		"get", "parties", "/parties/{Type}/{ID}", req.Payer, "",
+		[2]string{"Lookup resolved the selected DFSP", "expect(callback.body.party.partyIdInfo.fspId).to.equal(" + jsString(req.Payee) + ")"},
+		[2]string{"Lookup returned the requested MSISDN", "expect(callback.body.party.partyIdInfo.partyIdentifier).to.equal(" + jsString(req.PayeePhone) + ")"})
+	lookup["path"] = "/parties/MSISDN/" + req.PayeePhone
+	lookup["params"] = map[string]string{"Type": "MSISDN", "ID": req.PayeePhone}
+	testCase := ttkTestCase{
+		ID: 1, Name: name, BreakOnError: true, Meta: map[string]string{"info": "Sandbox FSPIOP " + req.Template},
+		FileInfo: map[string]any{"path": filename, "labels": []string{"sandbox", "fspiop"}},
+		Options:  map[string]bool{"breakOnError": true}, Requests: []map[string]any{lookup},
 	}
-	if !readyTestAdapter(rows, req.Payer) || !readyTestAdapter(rows, req.Payee) {
-		return errors.New("select two ready AMDTK-managed sandbox simulators")
-	}
-	return nil
-}
-
-func ttkGrantPath(dir, token string) string {
-	digest := sha256.Sum256([]byte(token))
-	return filepath.Join(dir, fmt.Sprintf("ttk-%x.json", digest))
-}
-
-func (d *dashboard) createTTKCollection(name string, directions []dfspTestRequest) (ttkCollection, error) {
-	dir, err := d.testStateDir()
-	if err != nil {
-		return ttkCollection{}, err
-	}
-	collection := ttkCollection{Name: name, SaveReport: true}
-	var paths []string
-	for i, req := range directions {
-		var random [32]byte
-		if _, err := rand.Read(random[:]); err != nil {
-			return ttkCollection{}, err
+	if req.Template != "party-lookup" {
+		const recipient = "{$prev.lookup.callback.body.party.partyIdInfo.fspId}"
+		quote := ttkRequest("quote", "Request a quote", "Ask the recipient DFSP for the payment amount and fees.", req.QuoteURL,
+			"post", "quotes", "/quotes", req.Payer, recipient,
+			[2]string{"Quote uses the selected currency", "expect(callback.body.transferAmount.currency).to.equal(" + jsString(req.Currency) + ")"},
+			[2]string{"Quote supplies the ILP packet, condition, and expiration", "for (const field of ['ilpPacket', 'condition', 'expiration']) expect(callback.body[field]).to.be.a('string').and.not.be.empty"})
+		quote["body"] = map[string]any{
+			"quoteId": "{$function.generic.generateUUID}", "transactionId": "{$function.generic.generateUUID}",
+			"payer": ttkParty(req.Payer, req.PayerPhone), "payee": ttkParty(recipient, req.PayeePhone),
+			"amountType": "RECEIVE", "amount": map[string]string{"amount": req.Amount, "currency": req.Currency},
+			"transactionType": map[string]string{"scenario": "TRANSFER", "initiator": "PAYER", "initiatorType": "CONSUMER"},
 		}
-		token := base64.RawURLEncoding.EncodeToString(random[:])
-		path := ttkGrantPath(dir, token)
-		if err := writeSettings(path, ttkTestGrant{req, time.Now().UTC().Add(ttkGrantLifetime)}); err != nil {
-			for _, created := range paths {
-				_ = os.Remove(created)
+		testCase.Requests = append(testCase.Requests, quote)
+		if req.Template == "transfer" {
+			transfer := ttkRequest("transfer", "Submit the transfer", "Use the accepted quote to submit a sandbox payment and verify its final state.", req.TransferURL,
+				"post", "transfers", "/transfers", req.Payer, recipient,
+				[2]string{"Transfer reached COMMITTED", "expect(callback.body.transferState).to.equal('COMMITTED')"})
+			transfer["body"] = map[string]any{
+				"transferId": "{$prev.quote.request.body.transactionId}", "payerFsp": req.Payer, "payeeFsp": recipient,
+				"amount":     map[string]string{"amount": "{$prev.quote.callback.body.transferAmount.amount}", "currency": "{$prev.quote.callback.body.transferAmount.currency}"},
+				"expiration": "{$prev.quote.callback.body.expiration}", "ilpPacket": "{$prev.quote.callback.body.ilpPacket}",
+				"condition": "{$prev.quote.callback.body.condition}",
 			}
-			return ttkCollection{}, err
+			testCase.Requests = append(testCase.Requests, transfer)
 		}
-		paths = append(paths, path)
-		collection.TestCases = append(collection.TestCases, newTTKTestCase(i+1, name, req, d.publicOrigin.url, token))
 	}
-	return collection, nil
+	return ttkCollection{Name: name, TestCases: []ttkTestCase{testCase}, SaveReport: true}
 }
 
-func newTTKTestCase(id int, collectionName string, req dfspTestRequest, origin, token string) ttkTestCase {
-	name := fmt.Sprintf("%s to %s - %s %s", req.Payer, req.Payee, req.Amount, req.Currency)
-	assertions := []map[string]any{}
-	for i, test := range [][2]string{
-		{"AMDTK returned HTTP 200", "expect(response.status).to.equal(200)"},
-		{"AMDTK finished all sandbox steps", `expect(response.body.error || '').to.equal('')`},
-		{"Hub lookup resolved the selected payee", fmt.Sprintf("expect(response.body.lookup.payee).to.equal(%q)", req.Payee)},
-		{"Quote matched the requested amount and currency", fmt.Sprintf("expect(response.body.quote.amount + ' ' + response.body.quote.currency).to.equal(%q)", req.Amount+" "+req.Currency)},
-		{"Transfer reached COMMITTED", "expect(response.body.commit.status).to.equal('COMMITTED')"},
-	} {
-		assertions = append(assertions, map[string]any{"id": i + 1, "description": test[0], "exec": []string{test[1]}})
+func ttkParty(dfsp, phone string) map[string]map[string]string {
+	return map[string]map[string]string{"partyIdInfo": {"partyIdType": "MSISDN", "partyIdentifier": phone, "fspId": dfsp}}
+}
+
+func ttkRequest(id, title, description, origin, method, resource, path, source, destination string, checks ...[2]string) map[string]any {
+	mediaType := "application/vnd.interoperability." + resource + "+json;version="
+	accept, content := "1.1", "1.1"
+	// Match the media types used by the Mojaloop Hub golden-path suite.
+	switch resource {
+	case "quotes":
+		accept, content = "1.0", "1.0"
+	case "transfers":
+		accept = "1.0"
 	}
-	return ttkTestCase{ID: id, Name: name, Meta: map[string]string{"info": name}, BreakOnError: true,
-		FileInfo: map[string]any{"path": strings.ReplaceAll(collectionName, " ", "-") + ".json", "labels": []string{"sandbox"}},
-		Requests: []map[string]any{{
-			"id": 1, "description": name, "meta": map[string]string{"info": name},
-			"apiVersion": map[string]any{"majorVersion": 0, "minorVersion": 1, "type": "mojaloop_simulator"},
-			"url":        origin + ttkScenarioBase, "path": "/scenarios", "operationPath": "/scenarios", "method": "post",
-			"headers": map[string]string{"Content-Type": "application/json", "Authorization": "Bearer " + token},
-			"body":    []any{}, "scriptingEngine": "javascript", "ignoreCallbacks": true, "disabled": false,
-			"scripts": map[string]any{"preRequest": map[string]any{"exec": []string{"custom.setRequestTimeout(95000)"}}},
-			"tests":   map[string]any{"assertions": assertions},
-		}},
+	headers := map[string]string{
+		"Accept": mediaType + accept, "Content-Type": mediaType + content,
+		"Date": "{$function.generic.curDate}", "FSPIOP-Source": source,
+	}
+	if destination != "" {
+		headers["FSPIOP-Destination"] = destination
+	}
+	checks = append([][2]string{
+		{"Hub accepted the request", "expect(response.status).to.equal(202)"},
+		{"Callback was routed to the Toolkit sender", "expect(callback.headers['fspiop-destination']).to.equal(" + jsString(source) + ")"},
+	}, checks...)
+	assertions := make([]map[string]any, 0, len(checks))
+	for i, check := range checks {
+		assertions = append(assertions, map[string]any{"id": i + 1, "description": check[0], "exec": []string{check[1]}})
+	}
+	return map[string]any{
+		"id": id, "description": title, "meta": map[string]string{"info": description},
+		"apiVersion": map[string]any{"majorVersion": 1, "minorVersion": 1, "type": "fspiop", "asynchronous": true},
+		"url":        origin, "path": path, "operationPath": path, "method": method, "headers": headers,
+		"scriptingEngine": "javascript", "ignoreCallbacks": false, "disabled": false,
+		"tests": map[string]any{"assertions": assertions},
 	}
 }
 
-func (d *dashboard) runTTKScenario(w http.ResponseWriter, r *http.Request) {
-	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
-	if !ok || len(token) != 43 {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "a AMDTK collection run token is required"})
-		return
-	}
-	if _, err := base64.RawURLEncoding.DecodeString(token); err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid AMDTK collection run token"})
-		return
-	}
-	var body []json.RawMessage
-	if !decodeRequest(w, r, &body) || len(body) != 0 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "the collection already defines the sandbox scenario"})
-		return
-	}
-	dir, err := d.testStateDir()
-	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-		return
-	}
-	if !d.testingMu.TryLock() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "another AMDTK DFSP test is running"})
-		return
-	}
-	defer d.testingMu.Unlock()
-	path := ttkGrantPath(dir, token)
-	raw, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		writeJSON(w, http.StatusGone, map[string]string{"error": "this collection run was already used or expired. Export a fresh collection."})
-		return
-	}
-	var grant ttkTestGrant
-	if err != nil || json.Unmarshal(raw, &grant) != nil || !grant.Request.valid() {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid saved collection run settings"})
-		return
-	}
-	if !time.Now().Before(grant.ExpiresAt) {
-		_ = os.Remove(path)
-		writeJSON(w, http.StatusGone, map[string]string{"error": "this collection expired. Export a fresh collection."})
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 85*time.Second)
-	defer cancel()
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(90 * time.Second))
-	if err := d.validateTTKPair(ctx, grant.Request); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-		return
-	}
-	// Consume the grant before any transfer activity so a lost response cannot cause a resend.
-	if err := os.Remove(path); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "the collection run could not be claimed"})
-		return
-	}
-	writeJSON(w, http.StatusOK, d.executeTTKScenario(ctx, grant.Request))
-}
-
-func (d *dashboard) executeTTKScenario(ctx context.Context, req dfspTestRequest) map[string]any {
-	result := dfspTestResult{}
-	t := dfspTestClient{d.cluster, &result}
-	report := map[string]any{}
-	err := func() error {
-		if err := t.lookupTestPayee(ctx, req); err != nil {
-			return err
-		}
-		report["lookup"] = map[string]string{"payee": req.Payee}
-		if err := d.quoteDFSPTest(ctx, req, t); err != nil {
-			return err
-		}
-		quote := *result.Run
-		amount, err := amountRat(json.Number(quote.Amount))
-		if err != nil || ledgerDecimal(amount) != req.Amount {
-			return errors.New("the quote amount differs from the amount authorized by the collection")
-		}
-		quote.Amount = req.Amount
-		report["quote"] = quote
-		if err := d.finishDFSPTest(ctx, dfspTestRequest{Action: "confirm", RunID: quote.ID, Confirmed: true}, t); err != nil {
-			return err
-		}
-		report["commit"] = result.Run
-		return nil
-	}()
-	if err != nil {
-		report["error"] = err.Error()
-	}
-	report["trace"] = result.Trace
-	return report
+func jsString(value string) string {
+	data, _ := json.Marshal(value)
+	return string(data)
 }

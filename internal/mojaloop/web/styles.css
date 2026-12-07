@@ -161,23 +161,14 @@ td { font-size: .88rem; }
 .test-funding { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-top: 18px; }
 .test-funding .check { margin: 0 4px 10px; }
 .test-directions { display: flex; flex-wrap: wrap; gap: 8px; }
-.api-test-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr); gap: 22px; }
-.api-test-detail { min-width: 0; border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
-.api-test-detail h3 { margin-top: 0; }
-#preset-path { font-family: var(--mono, monospace); }
-#preset-availability:empty, #test-status:empty { display: none; }
+#test-status:empty { display: none; }
 .test-form .hint { margin-top: 12px; }
 #test-status { overflow-wrap: anywhere; }
 #test-status[data-state="failed"] { color: #ffa3aa; }
-.test-run { display: grid; gap: 9px 16px; grid-template-columns: max-content 1fr; font-size: .9rem; }
-.test-run dt { font-weight: 650; }
-.test-run dd { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
-.test-trace { border-top: 1px solid var(--line); padding: 11px 0; }
-.test-trace summary { cursor: pointer; overflow-wrap: anywhere; font-size: .89rem; }
 .test-json { overflow: auto; max-height: 320px; background: #0d0f14; color: #dee2f1; padding: 12px; border-radius: 7px; font-size: .82rem; }
 @media (max-width: 740px) {
   .access-grid { grid-template-columns: minmax(0, 1fr); }
-  .grid, .test-fields, .api-test-layout { grid-template-columns: 1fr; }
+  .grid, .test-fields { grid-template-columns: 1fr; }
   .layout { padding-inline: 16px; }
   main { padding-block: 26px 38px; }
   .panel { padding: 18px; }

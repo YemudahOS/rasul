@@ -62,7 +62,7 @@ func TestDashboardRoleSelection(t *testing.T) {
 				t.Fatalf("wrong routes for role %q, Hub %d, DFSP %d", role, hub, dfsp)
 			}
 			if role == roleDFSP {
-				for _, path := range []string{"/api/setup", "/api/deployments", "/api/mcm/install", ttkScenarioPath} {
+				for _, path := range []string{"/api/setup", "/api/deployments", "/api/mcm/install", "/api/dfsp-testing/collections"} {
 					if response := send(handler, "POST", path, "{}", true, true); response.Code != http.StatusNotFound {
 						t.Errorf("DFSP dashboard reached Hub mutation %s: %d", path, response.Code)
 					}

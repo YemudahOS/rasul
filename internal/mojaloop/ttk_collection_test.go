@@ -5,78 +5,89 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
-func TestTTKCollectionCreatesTwoBoundOneUseScenarios(t *testing.T) {
-	target := cluster{namespace: "mojaloop"}
-	var lookups int
-	target.run = func(_ context.Context, input []byte, _ string, args ...string) ([]byte, error) {
-		if slices.Contains(args, "deployments,statefulsets") {
-			var workloads []adapterWorkload
-			for _, id := range []string{"mtn", "orange"} {
-				var workload adapterWorkload
-				workload.Metadata.Namespace, workload.Metadata.Name = "dfsp-"+id, "dfsp-sim-"+id+"-scheme-adapter"
-				workload.Metadata.Labels = map[string]string{"app.kubernetes.io/instance": dfspRelease,
-					"helm.sh/chart": simulatorChart + "-15.2.0", adapterBackendLabel: "simulator", managedLabel: id}
-				workload.Status.ReadyReplicas = 1
-				body, _ := json.Marshal(map[string]any{"metadata": workload.Metadata, "status": workload.Status,
-					"spec": map[string]any{"template": map[string]any{"spec": map[string]any{"containers": []map[string]string{{"name": "scheme-adapter", "image": "mojaloop/sdk-scheme-adapter:v23.4.0"}}}}}})
-				if err := json.Unmarshal(body, &workload); err != nil {
-					t.Fatal(err)
-				}
-				workloads = append(workloads, workload)
+func TestExportNativeTTKCollection(t *testing.T) {
+	target := cluster{namespace: "sandbox", switchRelease: "test-switch", run: func(_ context.Context, _ []byte, _ string, _ ...string) ([]byte, error) {
+		t.Fatal("export reached the cluster")
+		return nil, nil
+	}}
+	handler := newDashboard(context.Background(), target, "test-operator-password").routes()
+	for _, tc := range []struct {
+		template, body string
+		operations     []string
+	}{
+		{"party-lookup", "", []string{"/parties/{Type}/{ID}"}},
+		{"quote", `,"payerPhone":"44123456789","currency":"LRD","amount":"1.00","quoteURL":"https://fspiop.example"`, []string{"/parties/{Type}/{ID}", "/quotes"}},
+		{"transfer", `,"payerPhone":"44123456789","currency":"LRD","amount":"1.00"`, []string{"/parties/{Type}/{ID}", "/quotes", "/transfers"}},
+	} {
+		t.Run(tc.template, func(t *testing.T) {
+			resp := postTTKCollection(handler, `{"template":"`+tc.template+`","payer":"testingtoolkitdfsp","payee":"orange","payeePhone":"12025550142"`+tc.body+`}`)
+			var result ttkCollection
+			if resp.Code != http.StatusOK || json.Unmarshal(resp.Body.Bytes(), &result) != nil || len(result.TestCases) != 1 {
+				t.Fatalf("export returned HTTP %d: %s", resp.Code, resp.Body)
 			}
-			return json.Marshal(map[string]any{"items": workloads})
+			if !result.SaveReport || !result.TestCases[0].Options["breakOnError"] || strings.Contains(resp.Body.String(), "/api/dfsp-testing") {
+				t.Fatalf("collection does not run independently in Toolkit: %s", resp.Body)
+			}
+			requests := result.TestCases[0].Requests
+			if len(requests) != len(tc.operations) {
+				t.Fatalf("got %d requests, want %d", len(requests), len(tc.operations))
+			}
+			for i, request := range requests {
+				version := request["apiVersion"].(map[string]any)
+				headers := request["headers"].(map[string]any)
+				if request["operationPath"] != tc.operations[i] || request["ignoreCallbacks"] != false ||
+					version["type"] != "fspiop" || version["asynchronous"] != true ||
+					headers["FSPIOP-Source"] != "testingtoolkitdfsp" || headers["Authorization"] != nil {
+					t.Fatalf("unexpected request %d: %v", i, request)
+				}
+			}
+			if requests[0]["url"] != "http://test-switch-account-lookup-service.sandbox.svc.cluster.local" ||
+				requests[0]["params"].(map[string]any)["ID"] != "12025550142" {
+				t.Fatal("party lookup lost the configured Hub service or test MSISDN")
+			}
+			if tc.template == "quote" && requests[1]["url"] != "https://fspiop.example" {
+				t.Fatal("quote did not use the configured origin")
+			}
+			if tc.template == "transfer" {
+				body := requests[2]["body"].(map[string]any)
+				if body["transferId"] != "{$prev.quote.request.body.transactionId}" ||
+					body["condition"] != "{$prev.quote.callback.body.condition}" ||
+					body["ilpPacket"] != "{$prev.quote.callback.body.ilpPacket}" ||
+					body["expiration"] != "{$prev.quote.callback.body.expiration}" ||
+					body["amount"].(map[string]any)["amount"] != "{$prev.quote.callback.body.transferAmount.amount}" ||
+					!strings.Contains(resp.Body.String(), "COMMITTED") {
+					t.Fatalf("transfer does not use the quote or require a committed callback: %v", requests[2])
+				}
+			}
+		})
+	}
+}
+
+func TestExportTTKCollectionRejectsInvalidInputs(t *testing.T) {
+	handler := newDashboard(context.Background(), cluster{}, "test-operator-password").routes()
+	for _, fields := range []string{
+		`"template":"scenario","payer":"testingtoolkitdfsp"`,
+		`"template":"party-lookup","payer":"orange"`,
+		`"template":"party-lookup","payer":"testingtoolkitdfsp","partyURL":"https://secret@hub.example"`,
+		`"template":"party-lookup","payer":"testingtoolkitdfsp","partyURL":"https://hub.example/path"`,
+		`"template":"transfer","payer":"testingtoolkitdfsp","currency":"LRD","payerPhone":"44123456789","amount":"0"`,
+	} {
+		resp := postTTKCollection(handler, `{"payee":"orange","payeePhone":"12025550142",`+fields+`}`)
+		if resp.Code != http.StatusBadRequest {
+			t.Errorf("invalid collection returned HTTP %d: %s", resp.Code, resp.Body)
 		}
-		if slices.Contains(args, "namespaces") {
-			return []byte(`{"items":[{"metadata":{"name":"dfsp-mtn","labels":{"rasul.mojaloop.io/dfsp":"mtn"}},"status":{"phase":"Active"}},{"metadata":{"name":"dfsp-orange","labels":{"rasul.mojaloop.io/dfsp":"orange"}},"status":{"phase":"Active"}}]}`), nil
-		}
-		var req struct{ Method, Path string }
-		if err := json.Unmarshal(input, &req); err != nil || req.Method != "GET" || req.Path != "/parties/MSISDN/12025550142" {
-			t.Fatalf("unexpected scenario API request %s", input)
-		}
-		lookups++
-		return []byte(`{"status":404,"body":{"error":"fixture missing"}}`), nil
 	}
-	d := newDashboard(context.Background(), target, "test-operator-password")
-	d.environmentFile = filepath.Join(t.TempDir(), "environment.json")
-	d.publicOrigin = publicOrigin{url: "https://rasul.example.com", host: "rasul.example.com"}
-	handler := d.routes()
-	export := httptest.NewRequest(http.MethodPost, "http://localhost:9080/api/dfsp-testing/collections", strings.NewReader(`{"payer":"mtn","payee":"orange","currency":"LRD","payerPhone":"12025550141","payeePhone":"12025550142","amount":"1","bothDirections":true}`))
-	export.SetBasicAuth("operator", "test-operator-password")
-	export.Header.Set("Origin", "http://localhost:9080")
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, export)
-	var collection ttkCollection
-	if response.Code != http.StatusOK || json.Unmarshal(response.Body.Bytes(), &collection) != nil || len(collection.TestCases) != 2 || lookups != 0 {
-		t.Fatalf("export did not create two independent scenarios without executing them: HTTP %d", response.Code)
-	}
-	if collection.TestCases[0].Name != "mtn to orange - 1 LRD" || collection.TestCases[1].Name != "orange to mtn - 1 LRD" {
-		t.Fatal("the collection did not preserve both transfer directions")
-	}
-	first := collection.TestCases[0].Requests[0]
-	if first["url"] != "https://rasul.example.com"+ttkScenarioBase {
-		t.Fatal("export did not target the protected Rasul scenario route")
-	}
-	auth := first["headers"].(map[string]any)["Authorization"].(string)
-	for i, expected := range []int{http.StatusUnauthorized, http.StatusOK, http.StatusGone} {
-		req := httptest.NewRequest(http.MethodPost, "https://rasul.example.com"+ttkScenarioPath, strings.NewReader(`[]`))
-		req.RemoteAddr = "127.0.0.1:1234"
-		req.Header.Set("X-Forwarded-Proto", "https")
-		if i > 0 {
-			req.Header.Set("Authorization", auth)
-		}
-		result := httptest.NewRecorder()
-		handler.ServeHTTP(result, req)
-		if result.Code != expected {
-			t.Fatalf("scenario call %d returned %d, expected %d: %s", i+1, result.Code, expected, result.Body)
-		}
-	}
-	if lookups != 1 {
-		t.Fatalf("expected precisely one look-up attempt, got %d", lookups)
-	}
+}
+
+func postTTKCollection(handler http.Handler, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "http://localhost:9080/api/dfsp-testing/collections", strings.NewReader(body))
+	req.Header.Set("Origin", "http://localhost:9080")
+	req.SetBasicAuth("operator", "test-operator-password")
+	resp := httptest.NewRecorder()
+	handler.ServeHTTP(resp, req)
+	return resp
 }

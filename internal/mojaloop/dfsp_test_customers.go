@@ -199,7 +199,7 @@ func (t dfspTestClient) prepareTestCustomer(ctx context.Context, dfsp, phone str
 			return fmt.Errorf("test number %s is already mapped to %s", phone, party.FspID)
 		}
 	}
-	backend := testSimulator(dfsp, "backend")
+	backend := testSimulatorBackend(dfsp)
 	const base = "/repository/parties"
 	display := "Rasul test " + dfsp
 	var current struct{ DisplayName, IDValue string }

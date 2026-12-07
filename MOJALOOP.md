@@ -505,41 +505,39 @@ configuration in the Testing Toolkit. The dashboard deploys sandbox adapters.
 Connection Manager, certificates for live DFSPs, and party provisioning are
 separate.
 
-### Run a transfer in AMDTK
+### Prepare sandbox test data
 
-1. Open **DFSP testing** and select two ready AMDTK-managed simulators. Use a
-   currency with active position and settlement accounts for both DFSPs.
-2. Select **Check connections and accounts**. On a new sandbox Hub, choose
-   **Set up private MSISDN oracle**. AMDTK installs the Mojaloop Oracle chart
-   in the Hub namespace and gives it a dedicated database in Hub MySQL.
-3. Choose **Register both test customers**. Use reserved synthetic numbers
-   from `12025550100` through `12025550199`. AMDTK checks for an existing
-   customer or incompatible routing before writing the mappings.
+1. Open **Toolkit collections** and select two ready AMDTK-managed simulators.
+2. On a new sandbox Hub, choose **Set up private MSISDN oracle**.
+3. Choose **Register both test customers**. Use reserved synthetic numbers from
+   `12025550100` through `12025550199`.
 4. Select **Prepare payer sandbox funds** with an explicit target. Fund the
    other DFSP as payer when testing the reverse direction.
-5. Select **Look up payee**, then **Request quote**. Review the resolved route,
-   amount, currency, and quote expiry before confirming the sandbox transfer.
-6. Review the final Hub state and the transfer ID. **Check transfer status**
-   reconciles an ambiguous submission without sending the transfer again.
-   **API logs** shows requests, responses, status codes, and elapsed time.
-   **Recent test runs** lists saved transfer IDs and their latest states.
 
 Use **Reverse direction** to swap both DFSPs and their test customer numbers.
 
 ### Export a Testing Toolkit collection
 
-Set the participants, test numbers, currency, and amount on **DFSP testing**.
-Under **Testing Toolkit collection**, choose a suggested name or select
-**Custom name**. Choose whether to include the reverse direction, then select
-**Download TTK collection**.
-Import the JSON with **Test Runner → Collection Manager → Import File** in
-the Testing Toolkit. Select the imported file and click **Run**.
+Open **Toolkit collections** and choose **Party lookup**, **Quote**, or
+**End-to-end transfer**. Enter a Toolkit sender DFSP and a recipient DFSP with
+a registered sandbox MSISDN. For a quote or transfer, enter the sender MSISDN,
+currency, and receive amount. Use the generated collection name or enter your own.
 
-The generated collection calls AMDTK’s HTTPS dashboard and reports the
-verified payee, quote, and final transfer state. Each direction has its own
-one-use, 24-hour permission for the selected sandbox test. Export a new
-collection to repeat the tests. Prepare the test customers and sandbox funds
-in AMDTK before running the collection.
+The sender defaults to `testingtoolkitdfsp`, the identity used in Mojaloop's
+Hub golden-path tests. Confirm it is registered on your sandbox Hub and that its
+FSPIOP callbacks route to the Toolkit. An end-to-end transfer also needs
+funded sender accounts and an active debit cap in the selected currency.
+Use the Hub's existing FSPIOP TLS and signing settings in the Toolkit.
+
+The collection uses internal Hub service addresses when the Toolkit shares
+the cluster. For a separate Toolkit, enter the reachable sandbox FSPIOP origins
+under **Sandbox Hub service addresses**.
+
+Choose **Download TTK collection**, then import the JSON in **Test Runner →
+Collection Manager → Import File** in the Testing Toolkit. The report shows each
+FSPIOP request and its callback. The transfer uses the ILP packet, condition,
+amount, and expiration from the quote and checks that the callback reports
+`COMMITTED`.
 
 ## CLI deployments
 
