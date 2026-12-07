@@ -130,7 +130,7 @@ type testFundRecord struct {
 
 func (d *dashboard) testStateDir() (string, error) {
 	if d.environmentFile == "" {
-		return "", errors.New("Rasul test storage is unavailable")
+		return "", errors.New("AMDTK test storage is unavailable")
 	}
 	return d.environmentFile + ".dfsp-tests", nil
 }
@@ -191,7 +191,7 @@ func (d *dashboard) fundDFSPTest(ctx context.Context, req dfspTestRequest, t dfs
 			return err
 		}
 		payload := map[string]any{
-			"transferId": id, "externalReference": id, "action": "recordFundsIn", "reason": "Rasul sandbox test liquidity",
+			"transferId": id, "externalReference": id, "action": "recordFundsIn", "reason": "AMDTK sandbox test liquidity",
 			"amount": map[string]string{"currency": req.Currency, "amount": ledgerDecimal(new(big.Rat).Sub(target, liquidity))},
 		}
 		if err := t.ledger(ctx, "Record sandbox funds in", "POST", fmt.Sprintf("%s/accounts/%d", base, acct.SettlementID), payload, nil); err != nil {

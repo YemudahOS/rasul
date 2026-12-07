@@ -54,7 +54,7 @@ func (d *dashboard) onboardRealDFSP(ctx context.Context, mcm mcmCertificateClien
 		return errors.New("the real DFSP's Hub ID must contain 2–30 letters or digits")
 	}
 	if d.sandboxEnrollmentID(req.DFSP, ca, enrollment) != "" {
-		return errors.New("this enrollment uses a Rasul simulator certificate; use Set up simulator")
+		return errors.New("this enrollment uses a AMDTK simulator certificate; use Set up simulator")
 	}
 	var participants []mcmParticipant
 	if err := mcm.call(ctx, "GET", "/dfsps", nil, &participants); err != nil {
@@ -79,7 +79,7 @@ func (d *dashboard) onboardRealDFSP(ctx context.Context, mcm mcmCertificateClien
 			return err
 		}
 		if strings.TrimSpace(string(label)) == req.DFSP {
-			return errors.New("this participant already has a Rasul simulator namespace; review its deployment before onboarding a real DFSP")
+			return errors.New("this participant already has a AMDTK simulator namespace; review its deployment before onboarding a real DFSP")
 		}
 	}
 	progress("Publishing the DFSP certificate bundle and IP whitelist through Connection Manager")
@@ -90,7 +90,7 @@ func (d *dashboard) onboardRealDFSP(ctx context.Context, mcm mcmCertificateClien
 		return fmt.Errorf("Connection Manager published the bundle, but Hub ledger registration is incomplete: %w", err)
 	}
 	if err := target.recordRealDFSP(ctx, req.DFSP); err != nil {
-		return fmt.Errorf("the Hub ledger is ready, but Rasul could not save the adapter type: %w", err)
+		return fmt.Errorf("the Hub ledger is ready, but AMDTK could not save the adapter type: %w", err)
 	}
 	progress("The real DFSP is registered in the Hub ledger. Connect its real adapter to configure callbacks.")
 	return nil

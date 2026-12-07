@@ -3,16 +3,21 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>DFSP adapter | Rasul</title>
+  <title>AMDTK · DFSP operator</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/dfsp-operator.js" defer></script>
   <script src="/session.js" defer></script>
   <script src="/monitoring.js" defer></script>
-  <script src="/tazama.js" defer></script>
 </head>
-<body>
-  <header class="top"><div class="layout top-inner"><span class="brand">Rasul</span><span class="target">DFSP operator</span></div></header>
-  <main class="layout dfsp-operator">
+<body class="app-shell">
+  <nav class="navigation" aria-label="DFSP navigation">
+    <a class="navigation-mark" href="/" aria-label="AMDTK home"><span class="brand-mark" aria-hidden="true"></span></a>
+    <a href="#overview" aria-current="page"><span class="nav-icon" aria-hidden="true">◈</span>Overview</a>
+    <a href="#dfsp-config"><span class="nav-icon" aria-hidden="true">▤</span>Configuration</a>
+    <a href="#monitoring"><span class="nav-icon" aria-hidden="true">⌁</span>Monitoring</a>
+  </nav>
+  <header class="top"><div class="layout top-inner"><span class="brand"><strong>AMDTK</strong><span>Automated Mojaloop Deployment Toolkit</span></span><span class="target">DFSP operator</span></div></header>
+  <main class="layout dfsp-operator" id="overview">
     <h1>DFSP adapter</h1>
     <p class="summary">Deploy this participant’s adapter and Redis on your Ubuntu server.</p>
     <p id="dfsp-error" class="panel" role="alert" hidden></p>
@@ -21,7 +26,7 @@
         <h2>Adapter status</h2>
         <strong id="dfsp-state" aria-live="polite">Checking status…</strong>
       </div>
-      <p id="dfsp-handoff" hidden>In Hub Rasul, choose <strong>Use an existing adapter</strong> and enter <code id="dfsp-callback"></code> with health path <code>/health</code>.</p>
+      <p id="dfsp-handoff" hidden>In Hub AMDTK, choose <strong>Use an existing adapter</strong> and enter <code id="dfsp-callback"></code> with health path <code>/health</code>.</p>
       <div class="hub-actions">
         <a id="dfsp-key" href="/api/dfsp-operator/signing-key" hidden>Download JWS public key</a>
         <button class="secondary" type="button" id="dfsp-stop" disabled>Stop adapter</button>
@@ -31,7 +36,7 @@
       <h2 id="dfsp-logs-title">Operation logs</h2>
       <pre id="dfsp-log" tabindex="0"></pre>
     </section>
-    <section class="panel releases" aria-labelledby="monitoring-title">
+    <section class="panel releases" id="monitoring" aria-labelledby="monitoring-title">
       <div class="section-head">
         <h2 id="monitoring-title" data-scope="dfsp">Monitoring</h2>
         <span id="monitoring-state" role="status">Checking deployment…</span>
@@ -42,27 +47,43 @@
         <button class="secondary" id="install-monitoring" type="button" disabled>Install monitoring</button>
         <a id="open-grafana" target="_blank" rel="noopener" hidden>Open Grafana ↗</a>
         <button class="secondary small" id="grafana-login" type="button" hidden>Initial Grafana login</button>
-        <button class="secondary small" id="grafana-forward" type="button" hidden>Start browser access</button>
       </div>
       <p class="hint" id="grafana-forward-status" role="status"></p>
-      <form id="grafana-address" hidden>
+
+      <details class="grafana-troubleshooting"><summary>Troubleshoot Grafana access</summary>
+        <button class="secondary small" id="grafana-forward" type="button" hidden>Start browser access</button>
+        <form id="grafana-address" hidden>
         <label for="grafana-url">Grafana HTTPS address</label>
         <input id="grafana-url" type="url" placeholder="https://grafana.example.com" aria-describedby="grafana-route">
         <p class="hint" id="grafana-route">Point a protected route on this server to <code>http://127.0.0.1:8300</code>. Use Grafana’s own hostname and leave the origin Host header unchanged.</p>
         <button class="secondary small" type="submit">Save address</button>
       </form>
+      </details>
       <p class="forward-error" id="monitoring-error" role="alert" hidden></p>
-      <dialog class="setup-dialog" id="grafana-credentials" aria-labelledby="grafana-credentials-title">
+      <dialog class="setup-dialog credentials-dialog" id="grafana-credentials" aria-labelledby="grafana-credentials-title" aria-describedby="grafana-credentials-help">
         <h3 id="grafana-credentials-title">Initial Grafana login</h3>
-        <p class="hint">Use these credentials for the first Grafana sign-in. If you changed the password in Grafana, use that password.</p>
-        <label for="grafana-user">Username</label>
-        <input id="grafana-user" readonly>
-        <label for="grafana-password">Password</label>
-        <input id="grafana-password" readonly>
-        <form method="dialog"><button class="secondary" type="submit">Close</button></form>
+        <p class="hint" id="grafana-credentials-help">Use these credentials for the first Grafana sign-in. If you changed the password in Grafana, use that password.</p>
+        <div class="credential-fields">
+          <div>
+            <label for="grafana-user">Username</label>
+            <div class="credential-control">
+              <input id="grafana-user" type="text" readonly autocomplete="off">
+              <button class="secondary small" type="button" data-copy-credential="grafana-user" aria-label="Copy Grafana username">Copy</button>
+            </div>
+          </div>
+          <div>
+            <label for="grafana-password">Password</label>
+            <div class="credential-control">
+              <input id="grafana-password" type="password" readonly autocomplete="off">
+              <button class="secondary small" id="grafana-password-toggle" type="button" aria-controls="grafana-password">Show</button>
+              <button class="secondary small" type="button" data-copy-credential="grafana-password" aria-label="Copy Grafana password">Copy</button>
+            </div>
+          </div>
+        </div>
+        <p class="hint credential-status" id="grafana-copy-status" role="status"></p>
+        <form method="dialog"><button class="secondary" type="submit" autofocus>Close</button></form>
       </dialog>
     </section>
-    <section class="panel releases" id="tazama" aria-labelledby="tazama-title"></section>
     <form id="dfsp-config" class="panel">
       <h2>Adapter configuration</h2>
       <fieldset>
@@ -77,8 +98,10 @@
       </fieldset>
       <fieldset>
         <legend>Hub FSPIOP addresses</legend>
-        <p class="hint">Use the HTTPS addresses provided by the Hub operator. If one gateway routes all four APIs, put its origin in each field.</p>
-        <div class="role-grid">
+        <p class="hint">Use the HTTPS gateway provided by the Hub operator.</p>
+        <label><span>Hub gateway</span><input name="gatewayURL" type="url" required></label>
+        <label class="check"><input id="dfsp-split-gateway" type="checkbox"> Use separate Hub service addresses</label>
+        <div class="role-grid" id="dfsp-separate-gateways" hidden>
           <label>Party lookup<input name="als" type="url" required></label>
           <label>Quotes<input name="quotes" type="url" required></label>
           <label>Transfers<input name="transfers" type="url" required></label>
@@ -103,6 +126,11 @@
           <label>DFSP client certificate chain (PEM)<input name="clientCert" type="file" accept=".pem,.crt,.cer"></label>
           <label>DFSP client private key (PEM)<input name="clientKey" type="file" accept=".pem,.key"></label>
         </div>
+      </fieldset>
+      <fieldset>
+        <legend>Monitoring</legend>
+        <label class="check"><input name="monitoring" type="checkbox"> Set up monitoring with Grafana</label>
+        <label id="dfsp-grafana-address" hidden>Grafana HTTPS address <input name="grafanaURL" type="url" disabled></label>
       </fieldset>
       <button class="primary" id="dfsp-deploy" type="submit" disabled>Deploy adapter</button>
     </form>

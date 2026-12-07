@@ -63,7 +63,7 @@ func (d *dashboard) exportTTKCollection(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if d.publicOrigin.url == "" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "configure Rasul’s HTTPS dashboard URL before exporting a Toolkit collection"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "configure AMDTK’s HTTPS dashboard URL before exporting a Toolkit collection"})
 		return
 	}
 	if !d.testingMu.TryLock() {
@@ -100,7 +100,7 @@ func (d *dashboard) validateTTKPair(ctx context.Context, req dfspTestRequest) er
 		return err
 	}
 	if !readyTestAdapter(rows, req.Payer) || !readyTestAdapter(rows, req.Payee) {
-		return errors.New("select two ready Rasul-managed sandbox simulators")
+		return errors.New("select two ready AMDTK-managed sandbox simulators")
 	}
 	return nil
 }
@@ -140,8 +140,8 @@ func newTTKTestCase(id int, collectionName string, req dfspTestRequest, origin, 
 	name := fmt.Sprintf("%s to %s - %s %s", req.Payer, req.Payee, req.Amount, req.Currency)
 	assertions := []map[string]any{}
 	for i, test := range [][2]string{
-		{"Rasul returned HTTP 200", "expect(response.status).to.equal(200)"},
-		{"Rasul finished all sandbox steps", `expect(response.body.error || '').to.equal('')`},
+		{"AMDTK returned HTTP 200", "expect(response.status).to.equal(200)"},
+		{"AMDTK finished all sandbox steps", `expect(response.body.error || '').to.equal('')`},
 		{"Hub lookup resolved the selected payee", fmt.Sprintf("expect(response.body.lookup.payee).to.equal(%q)", req.Payee)},
 		{"Quote matched the requested amount and currency", fmt.Sprintf("expect(response.body.quote.amount + ' ' + response.body.quote.currency).to.equal(%q)", req.Amount+" "+req.Currency)},
 		{"Transfer reached COMMITTED", "expect(response.body.commit.status).to.equal('COMMITTED')"},
@@ -165,11 +165,11 @@ func newTTKTestCase(id int, collectionName string, req dfspTestRequest, origin, 
 func (d *dashboard) runTTKScenario(w http.ResponseWriter, r *http.Request) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || len(token) != 43 {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "a Rasul collection run token is required"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "a AMDTK collection run token is required"})
 		return
 	}
 	if _, err := base64.RawURLEncoding.DecodeString(token); err != nil {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid Rasul collection run token"})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "invalid AMDTK collection run token"})
 		return
 	}
 	var body []json.RawMessage
@@ -183,7 +183,7 @@ func (d *dashboard) runTTKScenario(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !d.testingMu.TryLock() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "another Rasul DFSP test is running"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "another AMDTK DFSP test is running"})
 		return
 	}
 	defer d.testingMu.Unlock()

@@ -136,6 +136,15 @@ func (d *dashboard) dfspCertificates(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if req.Action == "setup-simulator" {
+		id := strings.ToLower(req.DFSP)
+		if !dfspID.MatchString(id) || !isParticipantID(id) || !ledgerCurrency.MatchString(req.Currency) ||
+			(req.Issuer != "" && req.Issuer != "rasul" && req.Issuer != "vault") ||
+			(req.VaultToken != "" && req.Issuer != "vault") {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "select a sandbox DFSP, its registered currency and a supported issuer"})
+			return
+		}
+	}
 	if req.Action == "sign-real" && (req.VaultToken != "" || (req.CommonName != "" && !dnsSubdomain(req.CommonName))) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "use the configured Vault issuer and enter a valid DNS name for an unnamed CSR"})
 		return
@@ -219,6 +228,9 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 	if err != nil {
 		return err
 	}
+	if req.Action == "setup-simulator" {
+		return d.applySimulatorEnrollment(ctx, mcm, path, req, ca, enrollment, progress)
+	}
 	if req.Action == "csr" || (req.Action == "sign" && enrollment.CSR == "" && req.Enrollment == "") {
 		if enrollment.ID == "" {
 			if err := mcm.call(ctx, "POST", path+"/enrollments/outbound/csr", nil, &enrollment); err != nil {
@@ -236,9 +248,6 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 	}
 	if enrollment.CSR == "" || enrollment.ID == "" {
 		return errors.New("generate a CSR before continuing")
-	}
-	if req.Action == "setup-simulator" {
-		return d.setupEnrolledSimulator(ctx, mcm, path, req, ca, enrollment, progress)
 	}
 	if req.Action == "onboard" || req.Action == "onboard-real" {
 		if enrollment.State != "CERT_SIGNED" || enrollment.Validation != "VALID" {
@@ -304,10 +313,12 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 	return nil
 }
 
-func (d *dashboard) setupEnrolledSimulator(ctx context.Context, mcm mcmCertificateClient, path string, req dfspCertificateRequest, ca mcmCA, enrollment mcmEnrollment, progress func(string)) error {
-	id := d.sandboxEnrollmentID(req.DFSP, ca, enrollment)
-	if id == "" {
-		return errors.New("sign and validate this DFSP with the Rasul sandbox issuer before setting up its simulator")
+func (d *dashboard) applySimulatorEnrollment(ctx context.Context, mcm mcmCertificateClient, path string, req dfspCertificateRequest, ca mcmCA, enrollment mcmEnrollment, progress func(string)) error {
+	if req.Enrollment != enrollment.ID.String() {
+		return errors.New("the current enrollment changed; refresh the DFSP certificate status")
+	}
+	if err := d.cluster.checkSimulatorParticipant(ctx, strings.ToLower(req.DFSP)); err != nil {
+		return err
 	}
 	var participants []mcmParticipant
 	if err := mcm.call(ctx, "GET", "/dfsps", nil, &participants); err != nil {
@@ -326,6 +337,32 @@ func (d *dashboard) setupEnrolledSimulator(ctx context.Context, mcm mcmCertifica
 	}
 	if currency != req.Currency {
 		return errors.New("the DFSP's currency changed; refresh DFSPs before setting up the simulator")
+	}
+	id := d.sandboxEnrollmentID(req.DFSP, ca, enrollment)
+	if id == "" {
+		if d.vaultFile == "" {
+			return errors.New("the sandbox issuer is unavailable")
+		}
+		sign := req
+		sign.Action = "sign"
+		if sign.Issuer == "" {
+			sign.Issuer = "rasul"
+		}
+		if sign.Issuer == "vault" && sign.VaultToken == "" {
+			return setupInputNeeded("Enter the Vault administrator token to sign the simulator certificate.")
+		}
+		progress("Generating or reusing the simulator CSR and validating its certificate")
+		if err := d.applyDFSPCertificate(ctx, mcm, path, sign, progress); err != nil {
+			return err
+		}
+		ca, enrollment, err := mcm.current(ctx, path)
+		if err != nil {
+			return err
+		}
+		id = d.sandboxEnrollmentID(req.DFSP, ca, enrollment)
+		if id == "" {
+			return errors.New("this DFSP needs a validated certificate from its approved sandbox issuer")
+		}
 	}
 	progress("Publishing the simulator certificate bundle and IP whitelist through Connection Manager")
 	if err := mcm.call(ctx, "POST", path+"/onboard", nil, nil); err != nil {

@@ -3,55 +3,100 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Rasul · Mojaloop deployments</title>
+  <title>AMDTK · Hub overview</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/dashboard.js" defer></script>
   <script src="/session.js" defer></script>
   <script src="/forwards.js" defer></script>
   <script src="/dfsp-certificates.js" defer></script>
   <script src="/monitoring.js" defer></script>
-  <script src="/tazama.js" defer></script>
 </head>
-<body>
+<body class="app-shell">
+  <nav class="navigation" aria-label="Hub navigation">
+    <a class="navigation-mark" href="/" aria-label="AMDTK home"><span class="brand-mark" aria-hidden="true"></span></a>
+    <a href="#overview" aria-current="page"><span class="nav-icon" aria-hidden="true">◈</span>Overview</a>
+    <a href="#setup-title"><span class="nav-icon" aria-hidden="true">▤</span>Deployments</a>
+    <a href="#browser-access"><span class="nav-icon" aria-hidden="true">↗</span>Browser access</a>
+    <a href="#monitoring"><span class="nav-icon" aria-hidden="true">⌁</span>Monitoring</a>
+    <a href="#dfsp-certificates"><span class="nav-icon" aria-hidden="true">◇</span>Certificates</a>
+    <a href="/dfsp-testing.html"><span class="nav-icon" aria-hidden="true">⇄</span>DFSP testing</a>
+    <a href="#releases"><span class="nav-icon" aria-hidden="true">≡</span>Helm releases</a>
+  </nav>
   <header class="top">
     <div class="layout top-inner">
-      <span class="brand">Rasul</span>
-      <span class="target" id="target">Connecting to Kubernetes…</span>
+      <span class="brand"><strong>AMDTK</strong><span>Automated Mojaloop Deployment Toolkit</span></span>
+      <span class="target" id="target" role="status">Connecting to Kubernetes…</span>
     </div>
   </header>
-  <main class="layout">
-    <h1>Mojaloop deployments</h1>
-    <p class="summary">Set up a sandbox Hub or deploy a DFSP adapter and simulator.</p>
-    <p><a class="testing-link" href="/dfsp-testing.html">Open DFSP testing</a></p>
+  <main class="layout" id="overview">
+    <div class="page-heading"><h1>Hub overview</h1><button class="secondary small" id="refresh" type="button">Refresh status</button></div>
+    <div class="overview-grid" aria-label="Deployment status">
+      <a class="panel overview-card" href="#hub-title">
+        <span>Hub switch</span><strong id="overview-switch" data-state="pending">Checking…</strong>
+      </a>
+      <a class="panel overview-card" href="#hub-title">
+        <span>Example backend</span><strong id="overview-backend" data-state="pending">Checking…</strong>
+      </a>
+      <a class="panel overview-card" href="#adapters-title">
+        <span>DFSP adapter workloads</span><strong id="overview-adapters" data-state="pending">Checking…</strong>
+      </a>
+    </div>
     <section class="panel setup-card" aria-labelledby="setup-title">
       <div>
-        <h2 id="setup-title">Ubuntu server setup</h2>
+        <h2 id="setup-title">Hub deployment</h2>
         <p class="hint" id="setup-help" role="status">Checking whether server setup is available…</p>
       </div>
       <div class="setup-actions">
-        <button class="primary" id="setup" type="button" aria-describedby="setup-help" disabled>Set up Mojaloop</button>
-        <button class="secondary" id="environment-setup" type="button" disabled>Complete environment setup</button>
+        <button class="secondary" id="open-vault-operator" type="button" hidden disabled>Initialize or unseal Vault</button>
+        <button class="secondary" id="configure-hub" type="button" aria-describedby="setup-help" hidden disabled>Configure Hub</button>
+        <button class="primary" id="environment-setup" type="button" aria-describedby="setup-help" disabled>Deploy Hub</button>
       </div>
+      <ul class="deployment-stages" id="hub-stages" hidden></ul>
     </section>
     <dialog class="setup-dialog" id="environment-dialog" aria-labelledby="environment-title">
-      <h3 id="environment-title">Complete environment setup</h3>
+      <h3 id="environment-title">Deploy Hub</h3>
       <form id="environment-form">
         <p class="hint" id="environment-error" role="status" hidden></p>
+        <label for="environment-profile">Hub</label>
+        <select id="environment-profile" name="profile">
+          <option value="sandbox">New sandbox Hub</option>
+          <option value="existing">Use an existing Hub</option>
+        </select>
+        <label class="check"><input type="checkbox" name="installMCM"> Set up Connection Manager</label>
+        <label class="check"><input type="checkbox" name="monitoring"> Set up monitoring with Grafana</label>
         <label for="environment-toolkit">Testing Toolkit HTTPS address</label>
         <input id="environment-toolkit" name="toolkitURL" type="url" placeholder="https://toolkit.example.com">
+        <div id="environment-connection-manager" hidden>
         <label for="environment-mcm">Connection Manager HTTPS address</label>
         <input id="environment-mcm" name="mcmURL" type="url" placeholder="https://mcm.example.com">
-        <label class="check"><input type="checkbox" name="installHub">Install the example Hub if it is missing (sandbox)</label>
-        <label class="check"><input type="checkbox" name="installMCM">Install Connection Manager if it is missing</label>
-        <label class="check"><input type="checkbox" name="sandboxMCM">Use sandbox MCM settings with Hub MySQL and the configured Vault</label>
-        <label for="environment-values">MCM Helm values for a new installation</label>
-        <textarea name="mcmValues" id="environment-values" rows="4" spellcheck="false" placeholder="Optional if server-side values are configured"></textarea>
-        <p class="hint">Use Kubernetes Secret references for database and identity credentials.</p>
-        <label class="check"><input type="checkbox" name="mcmRoute">Configure and verify the MCM UI and API routes</label>
-        <label class="check"><input type="checkbox" name="operatorGuard">The MCM hostname is protected by operator authentication</label>
-        <label class="check"><input type="checkbox" name="keepForward">Start the shared browser forward now and when Rasul restarts</label>
+        <label class="check"><input type="checkbox" name="operatorGuard"> The MCM hostname is protected by operator authentication</label>
+        <div id="environment-vault-credentials" hidden>
+          <label for="environment-pki-domain">Certificate DNS domain</label>
+          <input id="environment-pki-domain" name="pkiDomain" placeholder="mojaloop.example.com">
+          <label for="environment-vault-token">Vault administrator token</label>
+          <input id="environment-vault-token" name="vaultToken" type="password" autocomplete="off">
+        </div>
+        <div id="environment-db-credentials" hidden>
+          <label for="environment-db-password">Existing Hub MySQL password for the mcm account</label>
+          <input id="environment-db-password" name="mcmDBPassword" type="password" autocomplete="off">
+        </div>
+        </div>
+        <div id="environment-grafana" hidden>
+          <label for="environment-grafana-url">Grafana HTTPS address</label>
+          <input id="environment-grafana-url" name="grafanaURL" type="url" placeholder="https://grafana.example.com">
+        </div>
+        <details id="environment-advanced">
+          <summary>Advanced deployment settings</summary>
+          <div id="environment-mcm-values" hidden>
+            <label class="check"><input type="checkbox" name="sandboxMCM"> Use managed Vault and Hub MySQL for sandbox MCM</label>
+            <label for="environment-values">Custom Connection Manager Helm values</label>
+            <textarea name="mcmValues" id="environment-values" rows="4" spellcheck="false" placeholder="Optional if server-side values are configured"></textarea>
+            <p class="hint">Reference Kubernetes Secrets for database and identity credentials.</p>
+          </div>
+          <label class="check"><input type="checkbox" name="keepForward"> Keep shared browser access running after AMDTK restarts</label>
+        </details>
         <div class="hub-actions">
-          <button class="primary" type="submit">Run environment setup</button>
+          <button class="primary" type="submit">Deploy Hub</button>
           <button class="secondary" id="cancel-environment" type="button">Cancel</button>
         </div>
       </form>
@@ -62,18 +107,7 @@
       <p class="hint" id="log-limit" hidden>Showing the most recent output.</p>
       <pre id="log-output" tabindex="0" aria-labelledby="operation-logs-title"></pre>
     </section>
-    <div class="grid">
-      <section class="panel" aria-labelledby="hub-title">
-        <div class="section-head">
-          <h2 id="hub-title">Hub setup</h2>
-          <span class="version" id="hub-version"></span>
-        </div>
-        <p>Deploy the example backend before installing a new switch.</p>
-        <div class="hub-actions">
-          <button class="secondary" type="button" data-component="example-backend">Deploy backend</button>
-          <button class="secondary" type="button" data-component="core">Deploy switch</button>
-        </div>
-      </section>
+    <div class="grid" id="deployments">
       <section class="panel" aria-labelledby="dfsp-title">
         <div class="section-head">
           <h2 id="dfsp-title">DFSP adapter &amp; simulator</h2>
@@ -87,15 +121,11 @@
           <p class="hint" id="dfsp-help" role="status">Reading participants from the Hub ledger.</p>
           <p class="hint" id="real-adapter-help" hidden>Real DFSPs use an adapter connected to their wallet or core banking system.</p>
           <div id="simulator-adapter-controls">
-            <label class="check">
-              <input name="callbacks" type="checkbox" checked>
-              <span>Connect Hub callbacks for this onboarded DFSP</span>
-            </label>
-            <button class="primary" type="submit" disabled>Deploy adapter &amp; simulator</button>
+            <button class="primary" type="submit" disabled>Set up simulator</button>
           </div>
           <button class="primary" id="connect-real-adapter" type="button" hidden disabled>Connect real adapter</button>
         </form>
-        <p class="hint"><a href="#dfsp-certificates-title">Set up a simulator from Connection Manager</a></p>
+        <p class="hint"><a href="#dfsp-certificates-title">Open DFSP onboarding</a></p>
       </section>
     </div>
     <dialog class="setup-dialog" id="real-adapter-dialog" aria-labelledby="real-adapter-title">
@@ -113,7 +143,7 @@
           <p class="hint">Enter the origin of the running Mojaloop adapter, such as https://adapter-staging.example.com. Enter the health path separately.</p>
         </div>
         <div id="deploy-adapter-fields" hidden>
-          <p class="hint">Rasul deploys a private adapter on this cluster. The backend must implement the SDK Scheme Adapter’s DFSP backend API.</p>
+          <p class="hint">AMDTK deploys a private adapter on this cluster. The backend must implement the SDK Scheme Adapter’s DFSP backend API.</p>
           <label for="real-adapter-backend">Backend address</label>
           <input id="real-adapter-backend" name="backendURL" type="url" placeholder="https://wallet-staging.example.com" disabled>
           <p class="hint">Enter the wallet or connector origin without an API path.</p>
@@ -132,66 +162,57 @@
         </div>
       </form>
     </dialog>
-    <section class="panel releases" aria-labelledby="access-title">
+    <section class="panel releases" id="browser-access" aria-labelledby="access-title">
       <h2 id="access-title">Browser access</h2>
-      <p class="hint" id="browser-access-help">Forward a service to the machine running Rasul. For a remote server, use an SSH tunnel or a configured HTTPS route.</p>
-      <div class="forward" data-forward="toolkit">
-        <div>
-          <h3>Hub and Testing Toolkit</h3>
-          <div class="forward-links">
-            <a href="/api/hub/participants" target="_blank" rel="noopener">View Hub participants ↗</a>
-            <a href="http://testing-toolkit.local:8080/" data-forward-link="toolkit" target="_blank" rel="noopener" hidden>Open Testing Toolkit ↗</a>
+      <div class="access-grid">
+        <article class="access-card access-card-wide" data-forward="toolkit">
+          <div class="access-card-header">
+            <div><h3>Hub and Testing Toolkit</h3><p class="hint">Traefik · Port 8080</p></div>
+            <span class="forward-state access-badge" role="status">Checking…</span>
           </div>
-          <p class="hint">Traefik · Port 8080</p>
+          <div class="access-links">
+            <a class="access-link" href="/api/hub/participants" target="_blank" rel="noopener"><span>View Hub participants</span><span aria-hidden="true">↗</span></a>
+            <a class="access-link" href="http://testing-toolkit.local:8080/" data-forward-link="toolkit" target="_blank" rel="noopener" hidden><span>Open Testing Toolkit <small data-link-host></small></span><span aria-hidden="true">↗</span></a>
+          </div>
           <p class="hint" id="toolkit-status" role="status"></p>
           <p class="forward-error" hidden></p>
-        </div>
-        <div class="forward-controls">
-          <span class="forward-state" role="status">Checking…</span>
-          <button class="secondary small" id="configure-toolkit" type="button" hidden disabled>Apply Toolkit HTTPS address</button>
-          <button class="secondary small" type="button" data-action="start" aria-label="Start Hub and Testing Toolkit access" disabled>Start</button>
-          <button class="secondary small" type="button" data-action="stop" aria-label="Stop Hub and Testing Toolkit access" disabled>Stop</button>
-        </div>
-      </div>
-      <div class="forward">
-        <div>
-          <h3>Finance Portal</h3>
-          <a href="/finance/positions" id="finance-link" target="_blank" rel="noopener" hidden>Open Financial Positions ↗</a>
-          <p class="hint" id="finance-status" role="status">Checking deployment…</p>
-        </div>
-        <div class="forward-controls">
-          <button class="secondary small" id="install-finance" type="button" disabled>Deploy Finance Portal</button>
-        </div>
-      </div>
-      <div class="forward" data-forward="mcm">
-        <div>
-          <h3>Connection Manager</h3>
-          <a href="http://127.0.0.1:8181/" data-forward-link="mcm" target="_blank" rel="noopener" hidden>Open Connection Manager ↗</a>
+          <details class="access-controls">
+            <summary>Troubleshoot browser access</summary>
+            <button class="secondary small" type="button" data-action="start" aria-label="Start Hub and Testing Toolkit access" disabled>Start browser access</button>
+            <button class="secondary small" type="button" data-action="stop" aria-label="Stop Hub and Testing Toolkit access" disabled>Stop browser access</button>
+          </details>
+        </article>
+        <article class="access-card">
+          <div class="access-card-header">
+            <h3>Finance Portal</h3>
+            <span class="access-badge" id="finance-status" role="status">Checking…</span>
+          </div>
+          <div class="access-links">
+            <a class="access-link" href="/finance/positions" id="finance-link" target="_blank" rel="noopener" hidden><span>Open Financial Positions</span><span aria-hidden="true">↗</span></a>
+          </div>
+        </article>
+        <article class="access-card" data-forward="mcm">
+          <div class="access-card-header">
+            <h3>Connection Manager</h3>
+            <span class="forward-state access-badge" role="status">Checking…</span>
+          </div>
+          <div class="access-links">
+            <a class="access-link" href="http://127.0.0.1:8181/" data-forward-link="mcm" target="_blank" rel="noopener" hidden><span>Open Connection Manager <small data-link-host></small></span><span aria-hidden="true">↗</span></a>
+          </div>
           <p class="hint" id="mcm-install-help" role="status"></p>
           <p class="forward-error" hidden></p>
-        </div>
-        <div class="forward-controls">
-          <span class="forward-state" role="status">Checking…</span>
-          <button class="secondary small" id="install-mcm" type="button" aria-describedby="mcm-install-help" disabled>Install Connection Manager</button>
-          <button class="secondary small" id="repair-mcm" type="button" aria-describedby="mcm-install-help" hidden disabled>Repair Connection Manager</button>
-          <button class="secondary small" type="button" data-action="start" aria-label="Start Connection Manager access" disabled>Start</button>
-          <button class="secondary small" type="button" data-action="stop" aria-label="Stop Connection Manager access" disabled>Stop</button>
-        </div>
-      </div>
-      <dialog class="setup-dialog" id="mcm-config" aria-labelledby="mcm-config-title">
-        <h3 id="mcm-config-title">Configure Connection Manager</h3>
-        <p class="hint" id="mcm-values-help">Use Helm values for your database, identity provider, and Vault/PKI. Reference Kubernetes Secrets for credentials.</p>
-        <form id="mcm-config-form">
-          <label for="mcm-values-input">Helm values YAML</label>
-          <textarea id="mcm-values-input" rows="12" required aria-describedby="mcm-values-help" spellcheck="false"></textarea>
-          <div class="hub-actions">
-            <button class="primary" type="submit">Install Connection Manager</button>
-            <button class="secondary" id="cancel-mcm-config" type="button">Cancel</button>
+          <div class="access-controls">
+            <button class="secondary small" id="repair-mcm" type="button" aria-describedby="mcm-install-help" hidden disabled>Repair Connection Manager</button>
+            <details>
+            <summary>Troubleshoot browser access</summary>
+            <button class="secondary small" type="button" data-action="start" aria-label="Start Connection Manager access" disabled>Start browser access</button>
+            <button class="secondary small" type="button" data-action="stop" aria-label="Stop Connection Manager access" disabled>Stop browser access</button>
+            </details>
           </div>
-        </form>
-      </dialog>
+        </article>
+      </div>
     </section>
-    <section class="panel releases" aria-labelledby="monitoring-title">
+    <section class="panel releases" id="monitoring" aria-labelledby="monitoring-title">
       <div class="section-head">
         <h2 id="monitoring-title">Monitoring</h2>
         <span id="monitoring-state" role="status">Checking deployment…</span>
@@ -202,29 +223,45 @@
         <button class="secondary" id="install-monitoring" type="button" disabled>Install monitoring</button>
         <a id="open-grafana" target="_blank" rel="noopener" hidden>Open Grafana ↗</a>
         <button class="secondary small" id="grafana-login" type="button" hidden>Initial Grafana login</button>
-        <button class="secondary small" id="grafana-forward" type="button" hidden>Start browser access</button>
       </div>
       <p class="hint" id="grafana-forward-status" role="status"></p>
-      <form id="grafana-address" hidden>
+
+      <details class="grafana-troubleshooting"><summary>Troubleshoot Grafana access</summary>
+        <button class="secondary small" id="grafana-forward" type="button" hidden>Start browser access</button>
+        <form id="grafana-address" hidden>
         <label for="grafana-url">Grafana HTTPS address</label>
         <input id="grafana-url" type="url" placeholder="https://grafana.example.com" aria-describedby="grafana-route">
         <p class="hint" id="grafana-route">Point a protected route on this server to <code>http://127.0.0.1:8300</code>. Use Grafana’s own hostname and leave the origin Host header unchanged.</p>
         <button class="secondary small" type="submit">Save address</button>
       </form>
+      </details>
       <p class="forward-error" id="monitoring-error" role="alert" hidden></p>
-      <dialog class="setup-dialog" id="grafana-credentials" aria-labelledby="grafana-credentials-title">
+      <dialog class="setup-dialog credentials-dialog" id="grafana-credentials" aria-labelledby="grafana-credentials-title" aria-describedby="grafana-credentials-help">
         <h3 id="grafana-credentials-title">Initial Grafana login</h3>
-        <p class="hint">Use these credentials for the first Grafana sign-in. If you changed the password in Grafana, use that password.</p>
-        <label for="grafana-user">Username</label>
-        <input id="grafana-user" readonly>
-        <label for="grafana-password">Password</label>
-        <input id="grafana-password" readonly>
-        <form method="dialog"><button class="secondary" type="submit">Close</button></form>
+        <p class="hint" id="grafana-credentials-help">Use these credentials for the first Grafana sign-in. If you changed the password in Grafana, use that password.</p>
+        <div class="credential-fields">
+          <div>
+            <label for="grafana-user">Username</label>
+            <div class="credential-control">
+              <input id="grafana-user" type="text" readonly autocomplete="off">
+              <button class="secondary small" type="button" data-copy-credential="grafana-user" aria-label="Copy Grafana username">Copy</button>
+            </div>
+          </div>
+          <div>
+            <label for="grafana-password">Password</label>
+            <div class="credential-control">
+              <input id="grafana-password" type="password" readonly autocomplete="off">
+              <button class="secondary small" id="grafana-password-toggle" type="button" aria-controls="grafana-password">Show</button>
+              <button class="secondary small" type="button" data-copy-credential="grafana-password" aria-label="Copy Grafana password">Copy</button>
+            </div>
+          </div>
+        </div>
+        <p class="hint credential-status" id="grafana-copy-status" role="status"></p>
+        <form method="dialog"><button class="secondary" type="submit" autofocus>Close</button></form>
       </dialog>
     </section>
-    <section class="panel releases" id="tazama" aria-labelledby="tazama-title"></section>
     <section class="panel releases" aria-labelledby="mcm-db-title">
-      <h2 id="mcm-db-title">Connection Manager database</h2>
+      <details><summary id="mcm-db-title">Advanced Connection Manager database settings</summary>
       <p class="hint">Use Hub MySQL for MCM or set the password for a database you already provisioned.</p>
       <button class="secondary" id="open-mcm-db" type="button" disabled>Configure MCM database</button>
       <dialog class="setup-dialog" id="mcm-db-dialog" aria-labelledby="mcm-db-dialog-title">
@@ -235,7 +272,7 @@
             <option value="hub">Hub MySQL</option>
             <option value="existing">Existing database</option>
           </select>
-          <p class="hint" id="mcm-db-hub-help">Create the MCM schema and user. Rasul generates a password if there is no existing MCM database Secret.</p>
+          <p class="hint" id="mcm-db-hub-help">Create the MCM schema and user. AMDTK generates a password if there is no existing MCM database Secret.</p>
           <div id="mcm-db-password-fields" hidden>
             <label for="mcm-db-password">Database password</label>
             <input id="mcm-db-password" type="password" name="password" autocomplete="new-password" maxlength="512" disabled>
@@ -247,27 +284,24 @@
           </div>
         </form>
       </dialog>
+      </details>
     </section>
     <section class="panel releases" aria-labelledby="vault-title">
-      <h2 id="vault-title">Vault</h2>
+      <details><summary id="vault-title">Advanced Vault settings and recovery</summary>
       <p class="hint" id="vault-summary" role="status">Install a private Vault service or connect MCM to an existing one.</p>
       <div class="hub-actions">
-        <button class="primary" id="setup-vault-k3s" type="button" disabled>Set up Vault on K3s</button>
-        <button class="secondary" id="prepare-vault-tls" type="button" disabled>Prepare K3s TLS</button>
         <button class="secondary" id="open-vault-install" type="button" disabled>Install Vault</button>
-        <button class="secondary" id="open-vault-operator" type="button" disabled>Initialize or unseal Vault</button>
-        <button class="secondary" id="open-vault-mcm-setup" type="button" disabled>Set up MCM in Vault</button>
+        <button class="secondary" id="open-vault-recovery" type="button" disabled>Initialize or unseal Vault</button>
         <button class="secondary" id="open-vault-config" type="button" disabled>Configure MCM Vault</button>
       </div>
       <dialog class="setup-dialog" id="vault-install-dialog" aria-labelledby="vault-install-title">
         <h3 id="vault-install-title">Install Vault</h3>
-        <p class="hint" id="vault-install-help">Use your reviewed Helm values or load the single-node K3s example after running Prepare K3s TLS.</p>
+        <p class="hint" id="vault-install-help">Use reviewed Helm values for a custom Vault installation. Reference the listener TLS Secret.</p>
         <form id="vault-install-form">
           <label for="vault-values">Helm values YAML</label>
           <textarea id="vault-values" name="values" rows="10" maxlength="65536" spellcheck="false" required aria-describedby="vault-install-help"></textarea>
           <div class="hub-actions">
             <button class="primary" type="submit">Install Vault</button>
-            <button class="secondary" id="load-vault-k3s" type="button">Load K3s example</button>
             <button class="secondary" type="button" data-close-vault>Cancel</button>
           </div>
           <p class="hint" id="vault-install-status" role="status"></p>
@@ -300,20 +334,6 @@
           </div>
         </form>
       </dialog>
-      <dialog class="setup-dialog" id="vault-mcm-setup-dialog" aria-labelledby="vault-mcm-setup-title">
-        <h3 id="vault-mcm-setup-title">Set up MCM in Vault</h3>
-        <p class="hint">Set up the Kubernetes role, secrets mounts and certificate issuers in an unsealed K3s Vault. Existing issuers and certificate roles are reused.</p>
-        <form id="vault-mcm-setup-form">
-          <label for="vault-mcm-domain">Allowed certificate domain</label>
-          <input id="vault-mcm-domain" name="domain" placeholder="mojaloop.example.com" maxlength="253" required>
-          <label for="vault-mcm-token">Vault administrator token</label>
-          <input id="vault-mcm-token" name="token" type="password" maxlength="512" autocomplete="off" required>
-          <div class="hub-actions">
-            <button class="primary" type="submit">Set up and connect MCM</button>
-            <button class="secondary" type="button" data-close-vault>Cancel</button>
-          </div>
-        </form>
-      </dialog>
       <dialog class="setup-dialog" id="vault-config-dialog" aria-labelledby="vault-config-title">
         <h3 id="vault-config-title">Configure MCM Vault</h3>
         <p class="hint">Use an initialized Vault with Kubernetes authentication and PKI signing roles for the MCM service account.</p>
@@ -322,7 +342,7 @@
           <input id="vault-address" type="url" name="address" maxlength="512" required>
           <label for="vault-ca">Vault TLS CA Secret (optional)</label>
           <input id="vault-ca" name="caSecret" maxlength="253" aria-describedby="vault-ca-help">
-          <p class="hint" id="vault-ca-help">Enter <code>mcm-vault-ca</code> if you used Prepare K3s TLS. For a custom CA, use a Secret in the MCM namespace with a <code>ca.crt</code> key.</p>
+          <p class="hint" id="vault-ca-help">For a private CA, enter the name of a Secret in the MCM namespace with a <code>ca.crt</code> key.</p>
           <div class="grid">
             <div><label for="vault-auth-mount">Kubernetes auth mount</label><input id="vault-auth-mount" name="authMount" maxlength="63" required></div>
             <div><label for="vault-auth-role">Kubernetes auth role</label><input id="vault-auth-role" name="authRole" maxlength="63" required></div>
@@ -340,9 +360,10 @@
           </div>
         </form>
       </dialog>
+      </details>
     </section>
     <section class="panel releases" aria-labelledby="dfsp-certificates-title">
-      <h2 id="dfsp-certificates-title">DFSP certificates</h2>
+      <h2 id="dfsp-certificates-title">DFSP onboarding</h2>
       <form id="dfsp-certificates">
         <div class="grid">
           <div>
@@ -372,7 +393,7 @@
         <div id="certificate-simulator" hidden>
           <label for="certificate-issuer">Signing issuer</label>
           <select id="certificate-issuer">
-            <option value="rasul">Rasul sandbox issuer</option>
+            <option value="rasul">AMDTK sandbox issuer</option>
             <option value="vault">Vault sandbox issuer</option>
           </select>
           <div id="certificate-vault-credentials" hidden>
@@ -381,7 +402,7 @@
           </div>
           <p class="hint">The selected issuer signs the CSR for this simulator adapter’s internal DNS name.</p>
           <label class="check"><input id="certificate-confirm-simulator" type="checkbox"> This DFSP is a simulator on the sandbox Hub</label>
-          <p class="hint" id="certificate-setup-help">After validation, set up the simulator to prepare its Hub ledger accounts, deploy the adapter, and connect callbacks.</p>
+          <p class="hint" id="certificate-setup-help"></p>
         </div>
         <div id="certificate-real" hidden>
           <label for="certificate-real-issuer">Certificate source</label>
@@ -420,10 +441,7 @@
       </form>
     </section>
     <section class="panel releases" aria-labelledby="adapters-title">
-      <div class="section-head">
-        <h2 id="adapters-title">DFSP adapters</h2>
-        <button class="secondary small" id="refresh" type="button">Refresh</button>
-      </div>
+      <h2 id="adapters-title">DFSP adapters</h2>
       <p id="adapter-message" role="status">Loading adapter workloads…</p>
       <div class="table-wrap">
         <table id="adapter-table" hidden>
@@ -432,7 +450,7 @@
         </table>
       </div>
     </section>
-    <section class="panel releases" aria-labelledby="releases-title">
+    <section class="panel releases" id="releases" aria-labelledby="releases-title">
       <h2 id="releases-title">Helm releases</h2>
       <p id="inventory-message" role="status">Loading releases…</p>
       <div class="table-wrap">

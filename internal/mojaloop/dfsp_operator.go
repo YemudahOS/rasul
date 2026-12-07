@@ -32,6 +32,7 @@ type dfspAdapterSettings struct {
 	CallbackHost     string   `json:"callbackHost"`
 	CallbackSources  []string `json:"callbackSources"`
 	MutualTLS        bool     `json:"mutualTLS"`
+	Monitoring       bool     `json:"monitoring,omitempty"`
 	clientTLSHash    string
 }
 
@@ -39,6 +40,8 @@ func (s dfspAdapterSettings) ClientTLSHash() string { return s.clientTLSHash }
 
 type dfspDeployRequest struct {
 	dfspAdapterSettings
+	GatewayURL   string `json:"gatewayURL"`
+	GrafanaURL   string `json:"grafanaURL"`
 	CallbackCert string `json:"callbackCert"`
 	CallbackKey  string `json:"callbackKey"`
 	HubCA        string `json:"hubCA"`
@@ -102,6 +105,12 @@ func (req *dfspDeployRequest) validate() error {
 		return errors.New("select the namespace of the wallet or connector workload")
 	}
 	req.BackendURL = backend.BackendURL
+	if req.GatewayURL != "" {
+		if req.ALS != "" || req.Quotes != "" || req.Transfers != "" || req.Transactions != "" {
+			return errors.New("enter either a shared Hub gateway or four individual HTTPS addresses")
+		}
+		req.ALS, req.Quotes, req.Transfers, req.Transactions = req.GatewayURL, req.GatewayURL, req.GatewayURL, req.GatewayURL
+	}
 	for _, field := range []*string{&req.ALS, &req.Quotes, &req.Transfers, &req.Transactions} {
 		origin, err := adapterOrigin(*field, false)
 		if err != nil {
@@ -180,9 +189,7 @@ func (d *dashboard) dfspRoutes(static fs.FS) *http.ServeMux {
 	mux := http.NewServeMux()
 	serveDashboardAssets(mux, static, "dfsp-operator.html", "dfsp-operator.js")
 	mux.Handle("GET /monitoring.js", http.FileServerFS(static))
-	mux.Handle("GET /tazama.js", http.FileServerFS(static))
 	d.registerMonitoringRoutes(mux)
-	d.registerTazamaRoutes(mux)
 	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
 	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/operation", d.operation)
@@ -242,7 +249,7 @@ func (d *dashboard) dfspStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not read the saved DFSP configuration"})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"settings": settings, "state": state, "setupIssue": d.dfspSetupUnavailable})
+	writeJSON(w, http.StatusOK, map[string]any{"settings": settings, "state": state, "setupIssue": d.dfspSetupUnavailable, "grafanaURL": d.monitoringURL()})
 }
 
 func (d *dashboard) deployDFSP(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +262,12 @@ func (d *dashboard) deployDFSP(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
+	address, err := d.validateMonitoringOrigin(req.GrafanaURL, d.environment())
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+		return
+	}
+	req.GrafanaURL = address
 	if d.dfspBootstrap == nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": d.dfspSetupUnavailable})
 		return
@@ -276,7 +289,7 @@ func (d *dashboard) applyDFSP(ctx context.Context, req dfspDeployRequest, progre
 		return errors.New("upload the TLS certificate and private key for the new callback hostname")
 	}
 	c := d.dfsp
-	if err := d.dfspBootstrap.prepareCluster(ctx, progress, false); err != nil {
+	if err := d.dfspBootstrap.prepareCluster(ctx, progress, req.Monitoring); err != nil {
 		return err
 	}
 	if req.BackendNamespace != "" {
@@ -344,16 +357,27 @@ func (d *dashboard) applyDFSP(ctx context.Context, req dfspDeployRequest, progre
 	}
 	progress("Checking TLS connectivity to the Hub's FSPIOP gateways from the adapter")
 	probeCtx, cancel := context.WithTimeout(ctx, 18*time.Second)
-	defer cancel()
 	input, err := json.Marshal(map[string]any{"origins": []string{req.ALS, req.Quotes, req.Transfers, req.Transactions}, "mutualTLS": req.MutualTLS})
 	if err != nil {
+		cancel()
 		return err
 	}
-	if _, err := c.kubectl(probeCtx, input, "-n", dfspOperatorNamespace, "exec", "-i", "deployment/scheme-adapter",
-		"--container", "scheme-adapter", "--", "node", "-e", dfspHubProbe); err != nil {
+	_, err = c.kubectl(probeCtx, input, "-n", dfspOperatorNamespace, "exec", "-i", "deployment/scheme-adapter",
+		"--container", "scheme-adapter", "--", "node", "-e", dfspHubProbe)
+	cancel()
+	if err != nil {
 		return fmt.Errorf("check Hub FSPIOP TLS: %w", err)
 	}
-	progress("Adapter is ready locally. Verify https://" + req.CallbackHost + "/health from Hub Rasul before registering callbacks.")
+	progress("Adapter is ready locally. Verify https://" + req.CallbackHost + "/health from Hub AMDTK before registering callbacks.")
+	if req.Monitoring {
+		progress("Preparing DFSP monitoring and Grafana")
+		if err := c.setupMonitoring(ctx, dfspMonitoring, progress); err != nil {
+			return fmt.Errorf("configure DFSP monitoring: %w", err)
+		}
+		if err := d.configureGrafanaForward(ctx, req.GrafanaURL); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

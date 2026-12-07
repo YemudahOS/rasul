@@ -228,7 +228,7 @@ func (c cluster) applyRealAdapter(ctx context.Context, req realAdapterRequest, p
 		if !slices.ContainsFunc(adapters, func(adapter dfspAdapter) bool {
 			return adapter.DFSP == req.DFSP && adapter.Backend == "real"
 		}) {
-			return errors.New("onboard the participant as a real DFSP in Rasul first")
+			return errors.New("onboard the participant as a real DFSP in AMDTK first")
 		}
 	}
 	namespace := "dfsp-real-" + strings.ToLower(req.DFSP)
@@ -268,7 +268,7 @@ func (c cluster) applyRealAdapter(ctx context.Context, req realAdapterRequest, p
 	}
 	if _, err := c.kubectl(ctx, nil, "-n", c.namespace, "annotate", "configmap", realDFSPRecordName(req.DFSP),
 		realAdapterConnection+"="+req.Mode, "--overwrite"); err != nil {
-		return fmt.Errorf("callbacks were registered but Rasul could not save the adapter connection: %w", err)
+		return fmt.Errorf("callbacks were registered but AMDTK could not save the adapter connection: %w", err)
 	}
 	progress("Hub callbacks registered for " + req.DFSP)
 	return nil

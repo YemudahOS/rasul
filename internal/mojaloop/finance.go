@@ -58,7 +58,7 @@ func (c cluster) setupFinance(ctx context.Context, progress func(string)) error 
 	if err != nil {
 		return fmt.Errorf("deploy Finance Portal: %w", err)
 	}
-	progress("Finance Portal is ready in Rasul")
+	progress("Finance Portal is ready in AMDTK")
 	return nil
 }
 
@@ -88,7 +88,7 @@ func (d *dashboard) financeWeb(w http.ResponseWriter, r *http.Request) {
 	prefix := "/api/v1/namespaces/" + d.cluster.namespace + "/services/http:" + service + ":80/proxy"
 	body, err := d.cluster.kubectl(ctx, nil, "--request-timeout=0", "get", "--raw", prefix+asset)
 	if err != nil {
-		http.Error(w, "Finance Portal is unavailable. Check its release in Rasul.", http.StatusBadGateway)
+		http.Error(w, "Finance Portal is unavailable. Check its release in AMDTK.", http.StatusBadGateway)
 		return
 	}
 	contentType := mime.TypeByExtension(path.Ext(asset))

@@ -143,7 +143,7 @@ func (v vaultMCMAdmin) ensureDFSPSandboxCA(ctx context.Context) (mcmCA, error) {
 			return mcmCA{}, errors.New("the simulator issuer path is already used by another Vault engine")
 		}
 	} else if _, err := v.write(ctx, "sys/mounts/"+dfspSandboxPKI, map[string]any{
-		"type": "pki", "description": "Rasul DFSP simulator certificates", "config": map[string]string{"max_lease_ttl": "8760h"},
+		"type": "pki", "description": "AMDTK DFSP simulator certificates", "config": map[string]string{"max_lease_ttl": "8760h"},
 	}); err != nil {
 		return mcmCA{}, err
 	}

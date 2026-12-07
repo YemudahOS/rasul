@@ -70,7 +70,6 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("GET /api/dfsps", d.dfspInventory)
 	mux.HandleFunc("GET /api/operation", d.operation)
 	d.registerMonitoringRoutes(mux)
-	d.registerTazamaRoutes(mux)
 	mux.HandleFunc("POST /api/deployments", d.deploy)
 	mux.HandleFunc("POST /api/dfsps/remove", d.removeAdapter)
 	mux.HandleFunc("POST /api/dfsps/certificates", d.dfspCertificates)
@@ -186,8 +185,8 @@ func (d *dashboard) basicAuthorized(r *http.Request) bool {
 }
 
 func basicChallenge(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", `Basic realm="Rasul Mojaloop"`)
-	http.Error(w, "sign in to Rasul", http.StatusUnauthorized)
+	w.Header().Set("WWW-Authenticate", `Basic realm="AMDTK Mojaloop"`)
+	http.Error(w, "sign in to AMDTK", http.StatusUnauthorized)
 }
 
 func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
@@ -286,10 +285,10 @@ func (d *dashboard) startOperation(w http.ResponseWriter, component, dfsp, messa
 	d.latest = current
 	d.mu.Unlock()
 	timeout := 3*d.cluster.timeout + 2*time.Minute
-	if component == "setup" || component == "dfsp-deploy" || component == "tazama" {
+	if component == "setup" || component == "dfsp-deploy" {
 		timeout = 3*d.cluster.timeout + 20*time.Minute
 	} else if component == "environment" {
-		timeout = 4*d.cluster.timeout + 25*time.Minute
+		timeout = 7*d.cluster.timeout + 25*time.Minute
 	}
 	go d.run(timeout, run)
 	writeJSON(w, http.StatusAccepted, current)
@@ -314,7 +313,13 @@ func (d *dashboard) run(timeout time.Duration, run func(context.Context, func(st
 	if err != nil {
 		d.latest.State = "failed"
 		d.latest.Message = err.Error()
-		d.latest.appendLog("Failed: " + err.Error())
+		var input setupInputNeeded
+		if errors.As(err, &input) {
+			d.latest.State = "waiting"
+			d.latest.appendLog(err.Error())
+		} else {
+			d.latest.appendLog("Failed: " + err.Error())
+		}
 		return
 	}
 	d.latest.State = "succeeded"

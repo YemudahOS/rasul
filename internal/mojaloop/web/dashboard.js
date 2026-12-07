@@ -7,37 +7,29 @@ const message = document.querySelector("#inventory-message");
 const table = document.querySelector("#release-table");
 const rows = document.querySelector("#release-rows");
 const refresh = document.querySelector("#refresh");
-const hubButtons = [...document.querySelectorAll("[data-component]")];
 const dfspSelect = form.querySelector("#dfsp");
 const dfspHelp = form.querySelector("#dfsp-help");
 const adapterButton = form.querySelector("button");
+const realAdapterButton = document.querySelector("#connect-real-adapter");
 const adapterTable = document.querySelector("#adapter-table");
 const adapterRows = document.querySelector("#adapter-rows");
 const adapterMessage = document.querySelector("#adapter-message");
-const setupButton = document.querySelector("#setup");
 const environmentButton = document.querySelector("#environment-setup");
+const configureHubButton = document.querySelector("#configure-hub");
 const environmentDialog = document.querySelector("#environment-dialog");
 const environmentForm = document.querySelector("#environment-form");
 const environmentError = document.querySelector("#environment-error");
-const financeButton = document.querySelector("#install-finance");
 const financeLink = document.querySelector("#finance-link");
 const financeStatus = document.querySelector("#finance-status");
 const setupHelp = document.querySelector("#setup-help");
-const installMCMButton = document.querySelector("#install-mcm");
 const repairMCMButton = document.querySelector("#repair-mcm");
-const mcmConfig = document.querySelector("#mcm-config");
-const mcmValuesInput = document.querySelector("#mcm-values-input");
-const configureToolkitButton = document.querySelector("#configure-toolkit");
 const mcmDBButton = document.querySelector("#open-mcm-db");
 const mcmDBDialog = document.querySelector("#mcm-db-dialog");
 const mcmDBForm = document.querySelector("#mcm-db-form");
 const mcmDBSource = document.querySelector("#mcm-db-source");
 const mcmDBPassword = document.querySelector("#mcm-db-password");
 const vaultInstallButton = document.querySelector("#open-vault-install");
-const vaultSetupButton = document.querySelector("#setup-vault-k3s");
-const vaultMCMSetupButton = document.querySelector("#open-vault-mcm-setup");
 const vaultOperatorButton = document.querySelector("#open-vault-operator");
-const vaultPrepareTLSButton = document.querySelector("#prepare-vault-tls");
 const vaultConfigButton = document.querySelector("#open-vault-config");
 const vaultInstallDialog = document.querySelector("#vault-install-dialog");
 const vaultConfigDialog = document.querySelector("#vault-config-dialog");
@@ -49,15 +41,12 @@ let polling = false;
 let submitting = false;
 let running = true;
 let participantsAvailable = false;
-let setupAvailable = false;
-let setupReason = "Checking whether server setup is available…";
-let releaseCheckComplete = false;
+let dfspInventoryHelp = dfspHelp.textContent;
+let adapterInventoryError = "";
 let backendDeployed = false;
 let switchDeployed = false;
-let mcmInstallAvailable = false;
+let hubInventoryChecked = false;
 let mcmRepairAvailable = false;
-let serverMCMValues = false;
-let toolkitConfigurationAvailable = false;
 let vaultInstalled = false;
 
 async function request(path, options) {
@@ -71,7 +60,7 @@ async function request(path, options) {
   }
   const type = (response.headers.get("content-type") || "").split(";")[0].trim().toLowerCase();
   if (type !== "application/json" && !type.endsWith("+json")) {
-    if (response.status === 401) throw new Error(`Rasul sign-in required (${status}). Reload the dashboard and sign in.`);
+    if (response.status === 401) throw new Error(`AMDTK sign-in required (${status}). Reload the dashboard and sign in.`);
     const detail = response.redirected ? "redirected to a page" : type === "text/html" ? "returned an HTML page" : "returned a non-JSON response";
     throw new Error(`The dashboard request ${detail} (${status}). Check the response in the browser Network tab.`);
   }
@@ -96,14 +85,9 @@ async function request(path, options) {
 function busy(active) {
   running = active;
   updateHubButtons();
-  installMCMButton.disabled = active || !mcmInstallAvailable;
   repairMCMButton.disabled = active || !mcmRepairAvailable;
-  configureToolkitButton.disabled = active || !toolkitConfigurationAvailable;
   mcmDBButton.disabled = active;
   vaultInstallButton.disabled = active || vaultInstalled;
-  vaultSetupButton.disabled = active || vaultInstalled;
-  vaultPrepareTLSButton.disabled = active;
-  vaultMCMSetupButton.disabled = active;
   vaultOperatorButton.disabled = active;
   vaultConfigButton.disabled = active;
   for (const button of adapterRows.querySelectorAll("button")) button.disabled = active;
@@ -111,63 +95,72 @@ function busy(active) {
   window.dispatchEvent(new CustomEvent("rasul:busy", { detail: active }));
 }
 
+let hubConfiguration;
+let hubNeedsResume = false;
+const hubStages = document.querySelector("#hub-stages");
+const vaultRecoveryButton = document.querySelector("#open-vault-recovery");
+
 function updateHubButtons() {
-  const complete = backendDeployed && switchDeployed;
-  const disabled = running || !releaseCheckComplete;
-  setupButton.disabled = disabled || complete || !setupAvailable;
-  environmentButton.disabled = running;
-  setupButton.textContent = complete ? "Mojaloop already set up" : "Set up Mojaloop";
-  setupHelp.textContent = complete ? "The example backend and Hub switch are deployed." : setupReason;
-  for (const button of hubButtons) {
-    const backend = button.dataset.component === "example-backend";
-    const deployed = backend ? backendDeployed : switchDeployed;
-    button.disabled = disabled || deployed;
-    button.textContent = backend ? (deployed ? "Backend deployed" : "Deploy backend") :
-      (deployed ? "Switch deployed" : "Deploy switch");
+  const unavailable = running || !hubConfiguration || !hubInventoryChecked;
+  environmentButton.disabled = unavailable || switchDeployed || hubNeedsResume;
+  environmentButton.textContent = switchDeployed ? "Hub deployed" : "Deploy Hub";
+  configureHubButton.hidden = !switchDeployed && !hubNeedsResume;
+  configureHubButton.disabled = unavailable;
+  configureHubButton.textContent = hubNeedsResume ? "Resume Hub deployment" : "Configure Hub";
+  if (hubConfiguration) {
+    setupHelp.textContent = hubNeedsResume ? "Review the deployment steps and resume when ready." :
+      switchDeployed ? "The Hub switch is deployed. Configure optional components or browser access." :
+      "Deploy a sandbox on Ubuntu or complete setup on an existing Hub.";
   }
-  financeButton.disabled = disabled || !switchDeployed;
+  vaultOperatorButton.disabled = running;
+  vaultRecoveryButton.disabled = running;
 }
-
-function allowMCMInstall(available, hasServerValues) {
-  mcmInstallAvailable = available;
-  serverMCMValues = hasServerValues;
-  installMCMButton.disabled = running || !available;
-  installMCMButton.textContent = available && !hasServerValues ? "Configure Connection Manager" : "Install Connection Manager";
-}
-
 function allowMCMRepair(available) {
   mcmRepairAvailable = available;
   repairMCMButton.hidden = !available;
   repairMCMButton.disabled = running || !available;
 }
 
-function allowToolkitConfiguration(available) {
-  toolkitConfigurationAvailable = available;
-  configureToolkitButton.hidden = !available;
-  configureToolkitButton.disabled = running || !available;
-}
-
-async function loadSetup() {
+async function loadHubConfiguration() {
   try {
-    const data = await request("/api/setup");
-    setupAvailable = data.available;
-    setupReason = setupAvailable ?
-      "Install K3s and Helm, prepare Kubernetes access, and deploy the Hub with the Testing Toolkit." : data.reason;
+    hubConfiguration = await request("/api/environment-setup");
+    const stages = hubConfiguration.deployment?.stages || [];
+    const vault = stages.find(stage => stage.name === "Vault and certificate authority");
+    hubNeedsResume = stages.some(stage => stage.state !== "complete");
+    vaultOperatorButton.hidden = vault?.state !== "needs input" || !vault.message?.includes("Initialize or unseal");
+    hubStages.replaceChildren();
+    for (const { name, state, message } of stages) {
+      const item = document.createElement("li");
+      item.dataset.state = state;
+      const label = document.createElement("strong");
+      label.textContent = name;
+      const detail = document.createElement("span");
+      detail.textContent = message ? `${state} · ${message}` : state;
+      item.append(label, detail);
+      hubStages.append(item);
+    }
+    hubStages.hidden = !stages.length;
   } catch (error) {
-    setupReason = error.message;
+    hubConfiguration = undefined;
+    setupHelp.textContent = error.message;
+  } finally {
+    updateHubButtons();
   }
-  updateHubButtons();
 }
-
 function updateAdapterForm() {
   dfspSelect.disabled = running || !participantsAvailable;
   const selected = dfspSelect.selectedOptions[0];
   const real = selected?.dataset.real === "true";
-  adapterButton.disabled = dfspSelect.disabled || !dfspSelect.value || real;
-  document.querySelector("#real-adapter-help").hidden = !real;
+  const existing = selected?.dataset.adapterStatus;
+  const unavailable = dfspSelect.disabled || Boolean(existing || adapterInventoryError);
+  adapterButton.disabled = unavailable || !dfspSelect.value || real;
+  adapterButton.textContent = existing ? "Adapter already deployed" : "Set up simulator";
+  dfspHelp.textContent = existing || (dfspSelect.value && adapterInventoryError) || dfspInventoryHelp;
+  document.querySelector("#real-adapter-help").hidden = !real || Boolean(existing);
   document.querySelector("#simulator-adapter-controls").hidden = real;
-  document.querySelector("#connect-real-adapter").hidden = !real;
-  document.querySelector("#connect-real-adapter").disabled = !real || running || selected.dataset.active !== "true";
+  realAdapterButton.hidden = !real;
+  realAdapterButton.disabled = !real || unavailable || selected.dataset.active !== "true";
+  realAdapterButton.textContent = existing ? (selected.dataset.connected === "true" ? "Adapter already connected" : "Adapter already deployed") : "Connect real adapter";
 }
 
 function showOperation(state, text) {
@@ -186,20 +179,26 @@ function showLogs(text, truncated) {
   }
 }
 
+function updateOverview(id, text, state) {
+  const value = document.getElementById(id);
+  value.textContent = text;
+  value.dataset.state = state;
+}
+
 async function loadReleases() {
   try {
     const data = await request("/api/deployments");
     backendDeployed = data.backendDeployed;
     switchDeployed = data.switchDeployed;
+    updateOverview("overview-switch", switchDeployed ? "Deployed" : "Not deployed", switchDeployed ? "ready" : "pending");
+    updateOverview("overview-backend", backendDeployed ? "Deployed" : "Not deployed", backendDeployed ? "ready" : "pending");
     financeLink.hidden = !data.financeDeployed;
-    financeButton.hidden = data.financeDeployed;
-    financeStatus.textContent = data.financeDeployed ? "" : (switchDeployed ? "Ready to deploy" : "Deploy the Hub switch first");
+    financeStatus.textContent = data.financeDeployed ? "Deployed" : (switchDeployed ? "Ready to deploy" : "Hub switch required");
+    financeStatus.dataset.state = data.financeDeployed ? "ready" : "pending";
     vaultInstalled = data.releases.some(release => release.namespace === "vault" && release.name === "vault" && release.chart.startsWith("vault-") && release.status === "deployed");
     vaultInstallButton.disabled = running || vaultInstalled;
-    vaultSetupButton.disabled = running || vaultInstalled;
     vaultInstallButton.textContent = vaultInstalled ? "Vault installed" : "Install Vault";
     document.querySelector("#target").textContent = data.context + " / " + data.namespace;
-    document.querySelector("#hub-version").textContent = data.hubVersion;
     document.querySelector("#adapter-version").textContent = data.adapterVersion;
     rows.replaceChildren();
     for (const release of data.releases) {
@@ -217,14 +216,17 @@ async function loadReleases() {
     message.hidden = data.releases.length !== 0;
     message.textContent = "No Mojaloop releases found on this cluster.";
   } catch (error) {
+    updateOverview("overview-switch", "Unavailable", "failed");
+    updateOverview("overview-backend", "Unavailable", "failed");
     document.querySelector("#target").textContent = "Kubernetes unavailable";
     financeLink.hidden = true;
-    financeStatus.textContent = "Could not check Finance Portal deployment.";
+    financeStatus.textContent = "Status unavailable";
+    financeStatus.dataset.state = "failed";
     table.hidden = true;
     message.hidden = false;
     message.textContent = error.message;
   } finally {
-    releaseCheckComplete = true;
+    hubInventoryChecked = true;
     updateHubButtons();
   }
 }
@@ -239,6 +241,10 @@ async function loadDFSPs() {
   }
   const participants = data.participants || [];
   const adapters = data.adapters || [];
+  adapterInventoryError = data.adapterError || "";
+  const ready = adapters.filter(adapter => adapter.desired > 0 && adapter.ready >= adapter.desired).length;
+  updateOverview("overview-adapters", data.adapterError ? "Unavailable" : `${ready} of ${adapters.length} ready`,
+    data.adapterError ? "failed" : ready > 0 && ready === adapters.length ? "ready" : "pending");
   participantsAvailable = !data.participantError && participants.length > 0;
   const empty = data.participantError ? "DFSP IDs unavailable" :
     participants.length ? "Select a DFSP ID" : "No DFSP IDs found";
@@ -249,9 +255,11 @@ async function loadDFSPs() {
     backendsByDFSP.get(adapter.dfsp).add(backendNames[adapter.backend]);
   }
   for (const participant of participants) {
-    const details = [...(backendsByDFSP.get(participant.id) || [])];
+    const backends = backendsByDFSP.get(participant.id);
+    const details = [...(backends || [])];
     if (!participant.active) details.push("Inactive");
     if (participant.connection) details.push("Callbacks registered");
+    else if (backends) details.push("Already deployed");
     else if (participant.real) details.push("Connect real adapter");
     else if (!participant.deployable && !participant.real) details.push("Unsupported ID for deployment");
     const label = details.length ? participant.id + " — " + details.join(", ") : participant.id;
@@ -259,10 +267,13 @@ async function loadDFSPs() {
     option.disabled = !participant.deployable && !participant.real;
     option.dataset.real = Boolean(participant.real);
     option.dataset.active = Boolean(participant.active);
+    option.dataset.connected = Boolean(participant.connection);
+    if (participant.connection) option.dataset.adapterStatus = "This DFSP already has an adapter connected to the Hub.";
+    else if (backends) option.dataset.adapterStatus = "This DFSP already has an adapter workload. See DFSP adapters for its status.";
     dfspSelect.add(option);
   }
   if (participants.some(p => p.id === selected && (p.deployable || p.real))) dfspSelect.value = selected;
-  dfspHelp.textContent = data.participantError || (participants.length ?
+  dfspInventoryHelp = data.participantError || (participants.length ?
     "Choose a participant from the Hub ledger." : "Set up a simulator from Connection Manager to register it in the Hub ledger.");
   updateAdapterForm();
 
@@ -317,6 +328,7 @@ async function watchOperation(refreshWhenDone = true) {
     while (true) {
       const job = await request("/api/operation");
       showOperation(job.state, job.message);
+      if (job.component === "environment") await loadHubConfiguration();
       showLogs(job.log || "", job.logTruncated);
       if (job.state !== "running") {
         if (watchingDeployment || (refreshWhenDone && job.state)) await loadInventory();
@@ -358,10 +370,6 @@ async function submitOperation(path, body, { onAccepted, onError } = {}) {
   }
 }
 
-for (const button of hubButtons) {
-  button.addEventListener("click", () => submitOperation("/api/deployments", { component: button.dataset.component }));
-}
-financeButton.addEventListener("click", () => submitOperation("/api/finance/install", {}));
 mcmDBButton.addEventListener("click", () => mcmDBDialog.showModal());
 document.querySelector("#cancel-mcm-db").addEventListener("click", () => mcmDBDialog.close());
 mcmDBDialog.addEventListener("close", () => { mcmDBPassword.value = ""; });
@@ -381,16 +389,11 @@ mcmDBForm.addEventListener("submit", event => {
   submitOperation("/api/mcm/database", { useHub, password });
 });
 vaultInstallButton.addEventListener("click", () => vaultInstallDialog.showModal());
-vaultSetupButton.addEventListener("click", () => {
-  if (window.confirm("Install private Vault on this K3s cluster with one replica, a 10 GiB local-path volume, and internal TLS?")) {
-    submitOperation("/api/vault/setup-k3s", {});
-  }
-});
 const vaultOperatorDialog = document.querySelector("#vault-operator-dialog");
 const vaultInitForm = document.querySelector("#vault-init-form");
 const vaultUnsealForm = document.querySelector("#vault-unseal-form");
 const vaultRecovery = document.querySelector("#vault-recovery");
-vaultOperatorButton.addEventListener("click", async () => {
+async function openVaultOperator() {
   if (vaultOperatorDialog.open) return;
   vaultRecovery.hidden = true;
   vaultOperatorDialog.showModal();
@@ -399,7 +402,9 @@ vaultOperatorButton.addEventListener("click", async () => {
   } catch {
     vaultRecovery.hidden = true;
   }
-});
+}
+vaultOperatorButton.addEventListener("click", openVaultOperator);
+vaultRecoveryButton.addEventListener("click", openVaultOperator);
 vaultOperatorDialog.addEventListener("close", () => {
   vaultInitForm.reset();
   vaultUnsealForm.reset();
@@ -418,21 +423,6 @@ vaultUnsealForm.addEventListener("submit", event => {
   vaultOperatorDialog.close();
   submitOperation("/api/vault/unseal", { key });
 });
-const vaultMCMSetupDialog = document.querySelector("#vault-mcm-setup-dialog");
-const vaultMCMSetupForm = document.querySelector("#vault-mcm-setup-form");
-vaultMCMSetupButton.addEventListener("click", () => vaultMCMSetupDialog.showModal());
-vaultMCMSetupDialog.addEventListener("close", () => vaultMCMSetupForm.reset());
-vaultMCMSetupForm.addEventListener("submit", event => {
-  event.preventDefault();
-  const settings = Object.fromEntries(new FormData(vaultMCMSetupForm));
-  vaultMCMSetupDialog.close();
-  submitOperation("/api/vault/setup-mcm", settings);
-});
-vaultPrepareTLSButton.addEventListener("click", () => {
-  if (window.confirm("Prepare the internal Vault HTTPS certificate for this K3s cluster? Existing Secrets are reused if they match.")) {
-    submitOperation("/api/vault/prepare-k3s-tls", {});
-  }
-});
 vaultConfigButton.addEventListener("click", async () => {
   try {
     const config = await request("/api/vault/config");
@@ -447,31 +437,10 @@ vaultConfigButton.addEventListener("click", async () => {
 for (const button of document.querySelectorAll("[data-close-vault]")) {
   button.addEventListener("click", () => button.closest("dialog").close());
 }
-const vaultValues = document.querySelector("#vault-values");
-const loadVaultExample = document.querySelector("#load-vault-k3s");
 const vaultInstallStatus = document.querySelector("#vault-install-status");
 vaultInstallDialog.addEventListener("close", () => {
   vaultInstallDialog.querySelector("form").reset();
   vaultInstallStatus.textContent = "";
-});
-loadVaultExample.addEventListener("click", async () => {
-  if (vaultValues.value.trim() && !window.confirm("Replace the current Helm values with the K3s example?")) return;
-  const previousValues = vaultValues.value;
-  loadVaultExample.disabled = true;
-  try {
-    const response = await fetch("/vault-k3s.yaml");
-    if (!response.ok) throw new Error("Could not load the K3s example.");
-    const example = await response.text();
-    if (vaultInstallDialog.open && vaultValues.value === previousValues) {
-      vaultValues.value = example;
-      vaultInstallStatus.textContent = "Review the values and confirm the Vault TLS Secret is available before installing.";
-      vaultValues.focus();
-    }
-  } catch (error) {
-    if (vaultInstallDialog.open) vaultInstallStatus.textContent = error.message;
-  } finally {
-    loadVaultExample.disabled = false;
-  }
 });
 document.querySelector("#vault-install-form").addEventListener("submit", event => {
   event.preventDefault();
@@ -503,94 +472,94 @@ vaultForm.addEventListener("submit", event => {
   vaultConfigDialog.close();
   submitOperation("/api/vault/connect", config);
 });
-setupButton.addEventListener("click", () => {
-  if (window.confirm("Set up Mojaloop on the Ubuntu server running Rasul? This may install and start K3s, install Helm, and deploy the example backend, Hub and Testing Toolkit.")) {
-    submitOperation("/api/setup", {});
-  }
-});
-environmentButton.addEventListener("click", async () => {
-  if (environmentDialog.open) return;
+function updateHubForm() {
+  const f = environmentForm.elements;
+  const hasMCM = f.installMCM.checked;
+  document.querySelector("#environment-connection-manager").hidden = !hasMCM;
+  document.querySelector("#environment-mcm-values").hidden = !hasMCM;
+  document.querySelector("#environment-grafana").hidden = !f.monitoring.checked;
+  f.mcmURL.required = hasMCM && f.sandboxMCM.checked;
+  f.operatorGuard.required = hasMCM && Boolean(f.mcmURL.value);
+  f.mcmValues.disabled = !hasMCM || f.sandboxMCM.checked;
+  const vault = hubConfiguration?.deployment?.stages?.find(stage => stage.name === "Vault and certificate authority");
+  const database = hubConfiguration?.deployment?.stages?.find(stage => stage.name === "Connection Manager database");
+  document.querySelector("#environment-db-credentials").hidden = !hasMCM || !f.sandboxMCM.checked || database?.state !== "failed";
+  document.querySelector("#environment-vault-credentials").hidden =
+    !hasMCM || !f.sandboxMCM.checked || !vault || !["needs input", "failed", "interrupted"].includes(vault.state);
+}
+
+async function openHubConfiguration(event) {
+  const button = event.currentTarget;
+  if (environmentDialog.open || button.disabled) return;
+  await loadHubConfiguration();
+  if (!hubConfiguration || button.disabled) return;
   environmentError.hidden = true;
   environmentForm.reset();
-  try {
-    const settings = await request("/api/environment-setup");
-    environmentForm.elements.toolkitURL.value = settings.toolkitURL || "";
-    environmentForm.elements.mcmURL.value = settings.mcmURL || "";
-    environmentForm.elements.keepForward.checked = settings.keepForward;
-    environmentForm.elements.installHub.disabled = !settings.canInstallHub;
-  } catch (error) {
-    showOperation("failed", error.message);
-    return;
-  }
-  if (!environmentDialog.open) environmentDialog.showModal();
-});
+  const saved = hubConfiguration;
+  const plan = saved.deployment || {};
+  const hasPlan = Boolean(plan.stages?.length);
+  const f = environmentForm.elements;
+  f.profile.options[0].disabled = !saved.canInstallHub || switchDeployed;
+  const sandbox = !f.profile.options[0].disabled && (hubNeedsResume ? plan.installHub : true);
+  f.profile.value = sandbox ? "sandbox" : "existing";
+  f.installMCM.checked = hasPlan ? plan.installMCM : sandbox;
+  f.sandboxMCM.checked = hasPlan ? plan.sandboxMCM : sandbox;
+  f.monitoring.checked = hasPlan ? plan.monitoring : sandbox;
+  for (const key of ["toolkitURL", "mcmURL", "grafanaURL"]) f[key].value = hubNeedsResume ? plan[key] || "" : saved[key] || "";
+  f.pkiDomain.value = plan.pkiDomain || "";
+  f.operatorGuard.checked = Boolean(hasPlan && plan.operatorGuard);
+  f.keepForward.checked = hasPlan ? plan.keepForward : saved.keepForward || sandbox || Boolean(saved.toolkitURL || saved.mcmURL);
+  updateHubForm();
+  const title = hubNeedsResume ? "Resume Hub deployment" : switchDeployed ? "Configure Hub" : "Deploy Hub";
+  document.querySelector("#environment-title").textContent = title;
+  environmentForm.querySelector('[type="submit"]').textContent = title;
+  environmentDialog.showModal();
+}
+environmentButton.addEventListener("click", openHubConfiguration);
+configureHubButton.addEventListener("click", openHubConfiguration);
 document.querySelector("#cancel-environment").addEventListener("click", () => environmentDialog.close());
 environmentDialog.addEventListener("close", () => {
   environmentForm.elements.mcmValues.value = "";
-  environmentForm.elements.mcmValues.disabled = false;
+  environmentForm.elements.vaultToken.value = "";
+  environmentForm.elements.mcmDBPassword.value = "";
 });
-environmentForm.elements.sandboxMCM.addEventListener("change", event => {
-  const sandbox = event.target.checked;
-  environmentForm.elements.mcmValues.disabled = sandbox;
-  if (sandbox) {
-    environmentForm.elements.installMCM.checked = true;
-    environmentForm.elements.mcmRoute.checked = true;
-  }
+environmentForm.addEventListener("input", updateHubForm);
+environmentForm.elements.profile.addEventListener("change", () => {
+  const f = environmentForm.elements;
+  f.sandboxMCM.checked = f.profile.value === "sandbox";
+  if (f.sandboxMCM.checked) f.installMCM.checked = true;
+  updateHubForm();
 });
 environmentForm.addEventListener("submit", event => {
   event.preventDefault();
   const fields = new FormData(environmentForm);
-  if (fields.has("mcmRoute") && (!fields.get("mcmURL") || !fields.has("operatorGuard"))) {
-    environmentError.textContent = "Enter the MCM HTTPS address and confirm operator authentication before configuring its routes.";
-    environmentError.hidden = false;
-    return;
-  }
+  const installMCM = fields.has("installMCM");
+  const mcmURL = fields.get("mcmURL") || "";
+  const monitoring = fields.has("monitoring");
+  const toolkitURL = fields.get("toolkitURL") || "";
+  const mcmRoute = Boolean(installMCM && mcmURL);
+  const payload = {
+    toolkitURL, mcmURL, installHub: fields.get("profile") === "sandbox",
+    installMCM, sandboxMCM: installMCM && fields.has("sandboxMCM"),
+    mcmValues: installMCM ? fields.get("mcmValues") || "" : "", mcmRoute,
+    operatorGuard: fields.has("operatorGuard"), keepForward: fields.has("keepForward"),
+    monitoring, grafanaURL: monitoring ? fields.get("grafanaURL") || "" : "",
+    vaultToken: document.querySelector("#environment-vault-credentials").hidden ? "" : fields.get("vaultToken") || "",
+    pkiDomain: fields.get("pkiDomain") || "",
+    mcmDBPassword: document.querySelector("#environment-db-credentials").hidden ? "" : fields.get("mcmDBPassword") || ""
+  };
   environmentDialog.close();
-  submitOperation("/api/environment-setup", {
-    toolkitURL: fields.get("toolkitURL"),
-    mcmURL: fields.get("mcmURL"),
-    installHub: fields.has("installHub"),
-    installMCM: fields.has("installMCM"),
-    sandboxMCM: fields.has("sandboxMCM"),
-    mcmValues: fields.get("mcmValues") || "",
-    mcmRoute: fields.has("mcmRoute"),
-    operatorGuard: fields.has("operatorGuard"),
-    keepForward: fields.has("keepForward")
-  });
-});
-installMCMButton.addEventListener("click", () => {
-  if (!serverMCMValues) {
-    mcmConfig.showModal();
-    return;
-  }
-  if (window.confirm("Install Connection Manager in mcm-test using the Helm values configured on this server?")) {
-    submitOperation("/api/mcm/install", {});
-  }
-});
-repairMCMButton.addEventListener("click", () => {
-  if (window.confirm("Confirm that no Helm install, upgrade, or rollback is still running for Connection Manager. Rasul will retry the release with its saved values and may restart the MCM workloads.")) {
+  submitOperation("/api/environment-setup", payload);
+});repairMCMButton.addEventListener("click", () => {
+  if (window.confirm("Confirm that no Helm install, upgrade, or rollback is still running for Connection Manager. AMDTK will retry the release with its saved values and may restart the MCM workloads.")) {
     submitOperation("/api/mcm/repair", { confirmed: true });
-  }
-});
-document.querySelector("#cancel-mcm-config").addEventListener("click", () => mcmConfig.close());
-mcmConfig.addEventListener("close", () => { mcmValuesInput.value = ""; });
-document.querySelector("#mcm-config-form").addEventListener("submit", event => {
-  event.preventDefault();
-  const values = mcmValuesInput.value.trim();
-  if (!values) return;
-  mcmConfig.close();
-  submitOperation("/api/mcm/install", { values });
-});
-configureToolkitButton.addEventListener("click", () => {
-  if (window.confirm("Apply the configured HTTPS API address and roll the Testing Toolkit frontend if needed?")) {
-    submitOperation("/api/toolkit/configure", {});
   }
 });
 form.addEventListener("submit", event => {
   event.preventDefault();
   if (adapterButton.disabled) return;
-  const data = new FormData(form);
-  submitOperation("/api/deployments", { component: "simulator", dfsp: data.get("dfsp"), callbacks: data.has("callbacks") });
+  window.dispatchEvent(new CustomEvent("rasul:select-simulator", { detail: dfspSelect.value }));
+  document.querySelector("#dfsp-certificates-title").scrollIntoView();
 });
 dfspSelect.addEventListener("change", updateAdapterForm);
 
@@ -635,7 +604,7 @@ function updateRealAdapterForm() {
   realAdapterForm.elements.backendNamespace.disabled = !deploy;
   realAdapterSubmit.textContent = deploy ? "Deploy and connect" : "Verify and connect";
 }
-document.querySelector("#connect-real-adapter").addEventListener("click", () => {
+realAdapterButton.addEventListener("click", () => {
   document.querySelector("#real-adapter-title").textContent = `Connect ${dfspSelect.value}'s adapter`;
   realAdapterForm.reset();
   showRealAdapterError();
@@ -650,6 +619,7 @@ realAdapterForm.elements.mode.addEventListener("change", () => {
 });
 realAdapterForm.addEventListener("submit", async event => {
   event.preventDefault();
+  if (realAdapterButton.disabled) return;
   const { confirmed, ...fields } = Object.fromEntries(new FormData(realAdapterForm));
   showRealAdapterError();
   realAdapterSubmit.disabled = true;
@@ -667,6 +637,6 @@ refresh.addEventListener("click", async () => {
   await Promise.all([loadInventory(), watchOperation(false)]);
 });
 busy(true);
-loadSetup();
+loadHubConfiguration();
 loadInventory();
 watchOperation(false);

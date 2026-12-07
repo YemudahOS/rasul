@@ -58,7 +58,7 @@ func newKeycloak(ctx context.Context, cfg keycloakConfig, origin publicOrigin, c
 		return nil, errors.New("set RASUL_KEYCLOAK_ISSUER, RASUL_KEYCLOAK_CLIENT_ID and RASUL_KEYCLOAK_CLIENT_SECRET together")
 	}
 	if origin.url == "" {
-		return nil, errors.New("Keycloak sign-in requires -public-url for Rasul's HTTPS address")
+		return nil, errors.New("Keycloak sign-in requires -public-url for AMDTK's HTTPS address")
 	}
 	issuer, err := keycloakHTTPSURL(strings.TrimRight(cfg.issuer, "/"))
 	if err != nil || issuer.Path == "" {
@@ -130,7 +130,7 @@ func (a *keycloakAuth) signIn(w http.ResponseWriter, r *http.Request) {
 	login := keycloakLogin{State: oauth2.GenerateVerifier(), Nonce: oauth2.GenerateVerifier(), Verifier: oauth2.GenerateVerifier(), Expires: time.Now().Add(keycloakLoginTTL)}
 	data, err := json.Marshal(login)
 	if err != nil {
-		keycloakPage(w, http.StatusInternalServerError, "Rasul could not start sign-in.")
+		keycloakPage(w, http.StatusInternalServerError, "AMDTK could not start sign-in.")
 		return
 	}
 	sealed := base64.RawURLEncoding.EncodeToString(a.loginCipher.Seal(nil, nil, data, nil))
@@ -166,7 +166,7 @@ func (a *keycloakAuth) callback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	token, err := a.oauth.Exchange(ctx, q.Get("code"), oauth2.VerifierOption(login.Verifier))
 	if err != nil {
-		keycloakPage(w, http.StatusBadGateway, "Rasul could not complete sign-in with Keycloak.")
+		keycloakPage(w, http.StatusBadGateway, "AMDTK could not complete sign-in with Keycloak.")
 		return
 	}
 	raw, _ := token.Extra("id_token").(string)
@@ -178,11 +178,11 @@ func (a *keycloakAuth) callback(w http.ResponseWriter, r *http.Request) {
 	if err != nil || identity.Subject == "" || identity.Nonce != login.Nonce || identity.Claims(&claims) != nil ||
 		(claims.AuthorizedParty != "" && claims.AuthorizedParty != a.oauth.ClientID) ||
 		(len(identity.Audience) > 1 && claims.AuthorizedParty == "") {
-		keycloakPage(w, http.StatusUnauthorized, "Rasul could not verify this Keycloak sign-in.")
+		keycloakPage(w, http.StatusUnauthorized, "AMDTK could not verify this Keycloak sign-in.")
 		return
 	}
 	if !slices.Contains(claims.Roles, a.role) {
-		keycloakPage(w, http.StatusForbidden, "Your Keycloak account needs the Rasul operator role.")
+		keycloakPage(w, http.StatusForbidden, "Your Keycloak account needs the AMDTK operator role.")
 		return
 	}
 	id := oauth2.GenerateVerifier()
@@ -199,7 +199,7 @@ func (a *keycloakAuth) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(a.sessions) >= keycloakMaxEntries {
 		a.mu.Unlock()
-		keycloakPage(w, http.StatusServiceUnavailable, "Rasul has reached its active sign-in limit. Try again later.")
+		keycloakPage(w, http.StatusServiceUnavailable, "AMDTK has reached its active sign-in limit. Try again later.")
 		return
 	}
 	a.sessions[id] = now.Add(keycloakSessionTTL)
@@ -210,7 +210,7 @@ func (a *keycloakAuth) callback(w http.ResponseWriter, r *http.Request) {
 
 func (a *keycloakAuth) authorize(w http.ResponseWriter, r *http.Request, origin, publicURL string, files http.Handler) bool {
 	if origin != publicURL {
-		http.Error(w, "Open Rasul at its configured HTTPS address to sign in.", http.StatusForbidden)
+		http.Error(w, "Open AMDTK at its configured HTTPS address to sign in.", http.StatusForbidden)
 		return false
 	}
 	w.Header().Set("Referrer-Policy", "no-referrer")
@@ -223,9 +223,9 @@ func (a *keycloakAuth) authorize(w http.ResponseWriter, r *http.Request, origin,
 			a.callback(w, r)
 			return false
 		case "/auth/signed-out":
-			keycloakPage(w, http.StatusOK, "You signed out of Rasul.")
+			keycloakPage(w, http.StatusOK, "You signed out of AMDTK.")
 			return false
-		case "/styles.css":
+		case "/styles.css", "/geist.woff2":
 			files.ServeHTTP(w, r)
 			return false
 		}
@@ -237,7 +237,7 @@ func (a *keycloakAuth) authorize(w http.ResponseWriter, r *http.Request, origin,
 		!strings.HasPrefix(r.URL.Path, "/api/") {
 		keycloakPage(w, http.StatusUnauthorized, "Use your operator account to open the dashboard.")
 	} else {
-		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to Rasul again to continue."})
+		writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "Sign in to AMDTK again to continue."})
 	}
 	return false
 }

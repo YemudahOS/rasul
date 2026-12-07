@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 )
 
 type environmentSettings struct {
@@ -114,7 +113,7 @@ func validateEnvironment(settings environmentSettings, dashboard publicOrigin) (
 	}
 	if (toolkit.host != "" && (toolkit.host == dashboard.host || toolkit.host == mcm.host)) ||
 		(mcm.host != "" && mcm.host == dashboard.host) {
-		return settings, errors.New("use distinct HTTPS addresses for Rasul, Testing Toolkit and Connection Manager")
+		return settings, errors.New("use distinct HTTPS addresses for AMDTK, Testing Toolkit and Connection Manager")
 	}
 	settings.ToolkitURL, settings.MCMURL = toolkit.url, mcm.url
 	return settings, nil
@@ -128,13 +127,25 @@ type environmentRequest struct {
 	MCMValues     string `json:"mcmValues"`
 	MCMRoute      bool   `json:"mcmRoute"`
 	OperatorGuard bool   `json:"operatorGuard"`
+	Monitoring    bool   `json:"monitoring"`
+	GrafanaURL    string `json:"grafanaURL"`
+	VaultToken    string `json:"vaultToken"`
+	PKIDomain     string `json:"pkiDomain"`
+	MCMDBPassword string `json:"mcmDBPassword"`
 }
 
 func (d *dashboard) environmentConfig(w http.ResponseWriter, _ *http.Request) {
+	plan, err := d.readHubDeployment()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not read the saved Hub deployment"})
+		return
+	}
 	writeJSON(w, http.StatusOK, struct {
 		environmentSettings
-		CanInstallHub bool `json:"canInstallHub"`
-	}{d.environment(), d.bootstrap != nil})
+		CanInstallHub bool          `json:"canInstallHub"`
+		Deployment    hubDeployment `json:"deployment"`
+		GrafanaURL    string        `json:"grafanaURL"`
+	}{d.environment(), d.bootstrap != nil, plan, d.monitoringURL()})
 }
 
 func (d *dashboard) completeEnvironment(w http.ResponseWriter, r *http.Request) {
@@ -157,75 +168,26 @@ func (d *dashboard) completeEnvironment(w http.ResponseWriter, r *http.Request) 
 	if err == nil && req.SandboxMCM && (!req.InstallMCM || settings.MCMURL == "" || !req.MCMRoute || !req.OperatorGuard || strings.TrimSpace(req.MCMValues) != "") {
 		err = errors.New("sandbox MCM requires its protected HTTPS route and uses the dashboard’s built-in Helm values")
 	}
+	if err == nil {
+		req.GrafanaURL, err = d.validateMonitoringOrigin(req.GrafanaURL, settings)
+	}
+	req.PKIDomain = strings.ToLower(strings.TrimSpace(req.PKIDomain))
+	if err == nil && req.VaultToken != "" && (len(req.VaultToken) < 8 || !mcmRequestToken(req.VaultToken) ||
+		!dnsSubdomain(req.PKIDomain) || !strings.Contains(req.PKIDomain, ".")) {
+		err = errors.New("enter a Vault administrator token and valid certificate DNS domain")
+	}
+	if err == nil && (len(req.MCMDBPassword) > 512 || strings.ContainsAny(req.MCMDBPassword, "\r\n\x00") ||
+		(req.MCMDBPassword != "" && !req.SandboxMCM)) {
+		err = errors.New("enter a valid existing Hub MySQL password for sandbox MCM")
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
 	req.environmentSettings = settings
-	d.startOperation(w, "environment", "", "Starting environment setup", func(ctx context.Context, progress func(string)) error {
-		return d.applyEnvironment(ctx, req, progress)
+	d.startOperation(w, "environment", "", "Starting Hub deployment", func(ctx context.Context, progress func(string)) error {
+		return d.deployHub(ctx, req, progress)
 	})
-}
-
-func (d *dashboard) applyEnvironment(ctx context.Context, req environmentRequest, progress func(string)) error {
-	target := d.configuredCluster()
-	target.toolkitURL = req.ToolkitURL
-	if req.InstallHub {
-		bootstrap := *d.bootstrap
-		bootstrap.cluster = target
-		if err := bootstrap.apply(ctx, progress); err != nil {
-			return err
-		}
-	} else {
-		progress("Checking the existing Mojaloop Hub")
-		releases, err := target.releases(ctx, target.namespace)
-		if err != nil {
-			return err
-		}
-		deployed, err := existingRelease(releases, target.switchRelease, "mojaloop")
-		if err != nil {
-			return err
-		}
-		if !deployed {
-			return errors.New("deploy a Hub release or select the example Hub installation before continuing")
-		}
-		if err := target.setupFinance(ctx, progress); err != nil {
-			return err
-		}
-	}
-	if req.ToolkitURL != "" {
-		if err := target.applyToolkitURL(ctx, progress); err != nil {
-			return fmt.Errorf("configure Testing Toolkit: %w", err)
-		}
-	}
-	if req.InstallMCM {
-		if err := d.ensureEnvironmentMCM(ctx, target, req, progress); err != nil {
-			return err
-		}
-	}
-	if req.MCMRoute {
-		progress("Configuring the Connection Manager UI and API routes")
-		if err := target.ensureMCMIngress(ctx, req.MCMURL); err != nil {
-			return err
-		}
-	}
-	if req.KeepForward || req.MCMRoute {
-		progress("Starting the shared browser forward")
-		if err := d.startEnvironmentForward(ctx); err != nil {
-			return err
-		}
-	}
-	if req.MCMRoute {
-		progress("Checking that Connection Manager API requests return to the API service")
-		if err := verifyMCMForward(ctx, req.MCMURL); err != nil {
-			return err
-		}
-	}
-	if err := d.updateEnvironment(req.environmentSettings); err != nil {
-		return fmt.Errorf("save environment settings: %w", err)
-	}
-	progress("Environment setup complete. Browser settings saved.")
-	return nil
 }
 
 func (d *dashboard) ensureEnvironmentMCM(ctx context.Context, target cluster, req environmentRequest, progress func(string)) error {
@@ -238,7 +200,13 @@ func (d *dashboard) ensureEnvironmentMCM(ctx context.Context, target cluster, re
 		return err
 	}
 	if action == "" {
-		progress("Connection Manager release already deployed")
+		progress("Checking the existing Connection Manager API and UI workloads")
+		for _, component := range []string{"api", "ui"} {
+			if _, err := target.kubectl(ctx, nil, "--namespace", mcmNamespace, "rollout", "status",
+				"deployment/"+mcmFullName+"-"+component, "--timeout=2m", "--request-timeout=130s"); err != nil {
+				return fmt.Errorf("Connection Manager %s workload is unavailable: %w", component, err)
+			}
+		}
 		return nil
 	}
 	if req.SandboxMCM {
@@ -252,9 +220,6 @@ func (d *dashboard) ensureEnvironmentMCM(ctx context.Context, target cluster, re
 		if health.state() != "Unsealed" && health.state() != "Unsealed standby" {
 			return errors.New("unseal Vault before installing Connection Manager")
 		}
-		if err := target.setupMCMDatabase(ctx, true, "", progress); err != nil {
-			return err
-		}
 		return target.setupMCMWithValues(ctx, target.sandboxMCMValues(req.MCMURL), progress)
 	}
 	if strings.TrimSpace(req.MCMValues) != "" {
@@ -262,35 +227,10 @@ func (d *dashboard) ensureEnvironmentMCM(ctx context.Context, target cluster, re
 	}
 	path, err := d.mcmValuesPath()
 	if err != nil {
+		if action == "upgrade" {
+			return target.retryMCM(ctx, progress)
+		}
 		return errors.New("provide Connection Manager Helm values for its database, identity provider and PKI")
 	}
 	return target.setupMCM(ctx, path, progress)
-}
-
-func (d *dashboard) startEnvironmentForward(ctx context.Context) error {
-	status, ok := d.forwards.set("toolkit", "start")
-	if !ok {
-		return errors.New("the shared browser forward could not be started")
-	}
-	deadline, done := context.WithTimeout(ctx, time.Minute)
-	defer done()
-	for {
-		switch status.State {
-		case "running":
-			return nil
-		case "failed", "stopped":
-			return fmt.Errorf("shared browser forward %s: %s", status.State, status.Error)
-		}
-		select {
-		case <-deadline.Done():
-			return fmt.Errorf("wait for the shared browser forward: %w", deadline.Err())
-		case <-time.After(500 * time.Millisecond):
-			for _, forward := range d.forwards.statuses() {
-				if forward.ID == "toolkit" {
-					status = forward
-					break
-				}
-			}
-		}
-	}
 }

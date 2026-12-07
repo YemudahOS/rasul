@@ -50,7 +50,7 @@ func (c cluster) setupMCMDatabase(ctx context.Context, useHub bool, password str
 			return err
 		}
 		if _, err := c.kubectl(ctx, nil, "--namespace", mcmNamespace, "annotate", "secret", mcmDBSecret, mcmDBSource+"=hub", "--overwrite"); err != nil {
-			return errors.New("Hub MySQL is ready, but Rasul could not finalize its database Secret configuration")
+			return errors.New("Hub MySQL is ready, but AMDTK could not finalize its database Secret configuration")
 		}
 	}
 	deployment := "deployment/" + mcmFullName + "-api"
@@ -176,7 +176,7 @@ func (c cluster) patchMCMDatabase(ctx context.Context, deployment string, useHub
 	}}})
 	_, err := c.kubectl(ctx, nil, "--namespace", mcmNamespace, "patch", deployment, "--type=strategic", "--patch", string(patch))
 	if err != nil {
-		return errors.New("the database Secret was saved, but Rasul could not update the MCM API Deployment")
+		return errors.New("the database Secret was saved, but AMDTK could not update the MCM API Deployment")
 	}
 	return nil
 }
@@ -192,7 +192,7 @@ func (c cluster) mcmDBHelmArgs(ctx context.Context) ([]string, error) {
 	case "existing":
 		return []string{"--set-string", "db.passwordSecret=" + mcmDBSecret + ",db.passwordSecretKey=password"}, nil
 	case "hub-pending":
-		return nil, errors.New("finish the Hub MySQL setup in Rasul before installing Connection Manager")
+		return nil, errors.New("finish the Hub MySQL setup in AMDTK before installing Connection Manager")
 	default:
 		return nil, nil
 	}

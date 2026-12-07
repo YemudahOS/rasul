@@ -1,4 +1,16 @@
 {
+  const navigation = [...document.querySelectorAll('.navigation a[href^="#"]')];
+  if (navigation.length) {
+    const highlightSection = () => {
+      const current = navigation.find(link => link.hash === window.location.hash) || navigation[0];
+      for (const link of navigation) {
+        if (link === current) link.setAttribute("aria-current", "location");
+        else link.removeAttribute("aria-current");
+      }
+    };
+    highlightSection();
+    window.addEventListener("hashchange", highlightSection);
+  }
   const header = document.querySelector(".top-inner");
   fetch("/auth/session")
     .then(response => response.ok ? response.json() : {})
