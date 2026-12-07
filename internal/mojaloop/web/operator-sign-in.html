@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in to AMDTK</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="top"><div class="layout top-inner"><span class="brand-mark" aria-hidden="true"></span><span class="brand"><strong>AMDTK</strong><span>Automated Mojaloop Deployment Toolkit</span></span></div></header>
+  <main class="layout">
+    <section class="panel sign-in" aria-labelledby="sign-in-title">
+      <h1 id="sign-in-title">Sign in to AMDTK</h1>
+      {{if .}}<p role="status">{{.}}</p>{{end}}
+      <form action="/auth/login" method="post">
+        <label for="operator-username">Username</label>
+        <input id="operator-username" name="username" autocomplete="username" autocapitalize="none" required>
+        <label for="operator-password">Password</label>
+        <input id="operator-password" name="password" type="password" autocomplete="current-password" required>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+    </section>
+  </main>
+</body>
+</html>
