@@ -71,8 +71,6 @@
         <input id="environment-mcm" name="mcmURL" type="url" placeholder="https://mcm.example.com">
         <label class="check"><input type="checkbox" name="operatorGuard"> The MCM hostname is protected by operator authentication</label>
         <div id="environment-vault-credentials" hidden>
-          <label for="environment-pki-domain">Certificate DNS domain</label>
-          <input id="environment-pki-domain" name="pkiDomain" placeholder="mojaloop.example.com">
           <label for="environment-vault-token">Vault administrator token</label>
           <input id="environment-vault-token" name="vaultToken" type="password" autocomplete="off">
         </div>
@@ -89,6 +87,11 @@
           <summary>Advanced deployment settings</summary>
           <div id="environment-mcm-values" hidden>
             <label class="check"><input type="checkbox" name="sandboxMCM"> Use managed Vault and Hub MySQL for sandbox MCM</label>
+            <p class="hint" id="environment-sandbox-vault" hidden>AMDTK initializes and unseals a new single-node sandbox Vault and keeps its recovery shares in a private file on this server.</p>
+            <div id="environment-pki-settings" hidden>
+              <label for="environment-pki-domain">Certificate DNS domain (optional for managed Vault)</label>
+              <input id="environment-pki-domain" name="pkiDomain" placeholder="Defaults to the Connection Manager hostname">
+            </div>
             <label for="environment-values">Custom Connection Manager Helm values</label>
             <textarea name="mcmValues" id="environment-values" rows="4" spellcheck="false" placeholder="Optional if server-side values are configured"></textarea>
             <p class="hint">Reference Kubernetes Secrets for database and identity credentials.</p>

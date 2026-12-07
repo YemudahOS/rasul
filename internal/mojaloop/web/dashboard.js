@@ -483,9 +483,13 @@ function updateHubForm() {
   f.mcmValues.disabled = !hasMCM || f.sandboxMCM.checked;
   const vault = hubConfiguration?.deployment?.stages?.find(stage => stage.name === "Vault and certificate authority");
   const database = hubConfiguration?.deployment?.stages?.find(stage => stage.name === "Connection Manager database");
+  const manualVaultToken = vault?.state === "needs input" && vault.message?.includes("administrator token");
+  document.querySelector("#environment-sandbox-vault").hidden = !hasMCM || !f.sandboxMCM.checked;
+  document.querySelector("#environment-pki-settings").hidden = !hasMCM || !f.sandboxMCM.checked;
   document.querySelector("#environment-db-credentials").hidden = !hasMCM || !f.sandboxMCM.checked || database?.state !== "failed";
   document.querySelector("#environment-vault-credentials").hidden =
-    !hasMCM || !f.sandboxMCM.checked || !vault || !["needs input", "failed", "interrupted"].includes(vault.state);
+    !hasMCM || !f.sandboxMCM.checked || !manualVaultToken;
+  if (manualVaultToken && hasMCM && f.sandboxMCM.checked) document.querySelector("#environment-advanced").open = true;
 }
 
 async function openHubConfiguration(event) {

@@ -30,11 +30,10 @@ private sandbox.
    backend, switch, Testing Toolkit, and Finance Portal. The operation log
    shows progress and the Hub deployment panel retains the individual stage
    results across restarts.
-5. When **Initialize or unseal Vault** appears, initialize Vault with your
-   custodians’ public PGP keys. Download the encrypted recovery material and
-   submit the required decrypted unseal shares. Select **Resume Hub deployment**
-   and enter the Vault administrator token and certificate DNS domain. AMDTK
-   configures Vault for MCM, prepares Hub MySQL, and waits for the MCM migration.
+5. When using managed sandbox MCM, AMDTK initializes and unseals the single-node
+   K3s Vault. It prepares Vault PKI, configures Hub MySQL, and waits for the MCM
+   migration. The certificate domain defaults to the MCM hostname and can be
+   overridden under **Advanced deployment settings**.
 6. Open the services from **Browser access** after the deployment verifies the
    routes. Publish external HTTPS hostnames or configure external identity
    policies through your existing tunnel or reverse proxy.
@@ -47,6 +46,11 @@ existing K3s installation can also use `rasul -kubeconfig /etc/rancher/k3s/k3s.y
 The numbered sections below provide the manual procedure.
 
 ### Deploy or complete an existing Hub
+
+Managed sandbox Vault recovery shares stay in a private file under
+`~/.config/rasul` on the AMDTK host. AMDTK reuses the shares on **Resume Hub
+deployment** and revokes its initial Vault token after configuration.
+Externally managed Vault uses the custodian recovery workflow.
 
 Choose **Use an existing Hub** in **Deploy Hub** to reuse the detected switch.
 To install or verify Connection Manager, select it and enter its protected HTTPS

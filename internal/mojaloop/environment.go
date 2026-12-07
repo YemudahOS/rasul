@@ -172,9 +172,11 @@ func (d *dashboard) completeEnvironment(w http.ResponseWriter, r *http.Request) 
 		req.GrafanaURL, err = d.validateMonitoringOrigin(req.GrafanaURL, settings)
 	}
 	req.PKIDomain = strings.ToLower(strings.TrimSpace(req.PKIDomain))
-	if err == nil && req.VaultToken != "" && (len(req.VaultToken) < 8 || !mcmRequestToken(req.VaultToken) ||
-		!dnsSubdomain(req.PKIDomain) || !strings.Contains(req.PKIDomain, ".")) {
+	if err == nil && req.VaultToken != "" && (len(req.VaultToken) < 8 || !mcmRequestToken(req.VaultToken) || req.PKIDomain == "") {
 		err = errors.New("enter a Vault administrator token and valid certificate DNS domain")
+	}
+	if err == nil && req.PKIDomain != "" && (!dnsSubdomain(req.PKIDomain) || !strings.Contains(req.PKIDomain, ".")) {
+		err = errors.New("enter a valid certificate DNS domain")
 	}
 	if err == nil && (len(req.MCMDBPassword) > 512 || strings.ContainsAny(req.MCMDBPassword, "\r\n\x00") ||
 		(req.MCMDBPassword != "" && !req.SandboxMCM)) {

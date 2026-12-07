@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -227,20 +228,57 @@ func (d *dashboard) ensureHubVault(ctx context.Context, req environmentRequest, 
 	if err != nil {
 		return err
 	}
+	var recovery sandboxVaultRecovery
+	if d.vaultFile != "" {
+		_, saved := os.Lstat(d.sandboxVaultRecoveryPath())
+		_, pending := os.Lstat(d.sandboxVaultRecoveryPath() + ".pending")
+		if health.state() == "Needs initialization" || !errors.Is(saved, os.ErrNotExist) || !errors.Is(pending, os.ErrNotExist) {
+			uid, err := d.managedSandboxVault(ctx, target, cfg)
+			if err != nil {
+				return err
+			}
+			if uid != "" {
+				recovery, err = d.sandboxVaultCredentials(ctx, target, cfg, health, uid, progress)
+				if err != nil {
+					return err
+				}
+				health, err = target.checkVault(ctx, cfg.Address, cfg.CASecret)
+				if err != nil {
+					return err
+				}
+			}
+		}
+	}
 	if !strings.HasPrefix(health.state(), "Unsealed") {
-		return setupInputNeeded("Vault is " + health.state() + ". Use Initialize or unseal Vault, then resume deployment.")
+		return setupInputNeeded("Vault status: " + health.state() + ". Use Initialize or unseal Vault, then resume deployment.")
 	}
 	if target.vault.Address != "" {
 		progress("Reusing the configured Vault")
-		return nil
+		return d.revokeSandboxVaultToken(ctx, target, recovery)
 	}
-	if req.VaultToken == "" {
+	token, domain := req.VaultToken, req.PKIDomain
+	if recovery.Token != "" {
+		token = recovery.Token
+		if domain == "" {
+			address, _ := url.Parse(req.MCMURL)
+			if address != nil {
+				domain = address.Hostname()
+			}
+		}
+		if !dnsSubdomain(domain) || !strings.Contains(domain, ".") {
+			return setupInputNeeded("Enter a certificate DNS domain in Deploy Hub to configure the sandbox Vault issuer.")
+		}
+	}
+	if token == "" {
 		return setupInputNeeded("Vault is unsealed. Enter the Vault administrator token and certificate DNS domain in Deploy Hub to configure Connection Manager.")
 	}
-	if err := target.prepareVaultMCM(ctx, req.VaultToken, req.PKIDomain, progress); err != nil {
+	if err := target.prepareVaultMCM(ctx, token, domain, progress); err != nil {
 		return err
 	}
-	return d.connectConfiguredMCM(ctx, cfg, progress)
+	if err := d.connectConfiguredMCM(ctx, cfg, progress); err != nil {
+		return err
+	}
+	return d.revokeSandboxVaultToken(ctx, target, recovery)
 }
 
 func (d *dashboard) configureGrafanaForward(ctx context.Context, address string) error {

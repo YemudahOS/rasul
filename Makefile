@@ -7,10 +7,15 @@ MCM_URL ?= https://mcm.brilliantnarlo.com
 
 .PHONY: run
 run:
-	@if [ -z "$$RASUL_PASSWORD" ]; then \
-		IFS= read -rsp 'AMDTK password (at least 16 characters): ' RASUL_PASSWORD || exit 1; \
+	@valid_password() { local LC_ALL=C; [ "$${#RASUL_PASSWORD}" -ge 16 ]; }; \
+	while ! valid_password; do \
+		if ! IFS= read -rsp 'AMDTK password (at least 16 characters): ' RASUL_PASSWORD; then \
+			printf '\nA password is required to start AMDTK.\n' >&2; \
+			exit 1; \
+		fi; \
 		printf '\n'; \
-	fi; \
+		if ! valid_password; then printf 'Password is too short. Try again.\n' >&2; fi; \
+	done; \
 	export RASUL_PASSWORD; \
 	exec go run . \
 		-role hub \
