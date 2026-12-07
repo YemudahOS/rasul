@@ -1,5 +1,11 @@
 # Automated Mojaloop Deployment Toolkit (AMDTK)
 
+
+
+```bash
+cat /root/.config/rasul/mcm-operator-password
+```
+
 AMDTK is an operator dashboard for Mojaloop on Kubernetes. Use it to deploy a
 Hub or set up a standalone DFSP server that connects to an existing Hub.
 
