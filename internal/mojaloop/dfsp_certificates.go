@@ -40,12 +40,14 @@ type dfspCertificateRequest struct {
 	Action          string `json:"action"`
 	MCMToken        string `json:"mcmToken"`
 	VaultToken      string `json:"vaultToken"`
+	Issuer          string `json:"issuer"`
 	Confirmed       bool   `json:"confirmed"`
 	Enrollment      string `json:"enrollment"`
 	Currency        string `json:"currency"`
 	RootCertificate string `json:"rootCertificate"`
 	Chain           string `json:"intermediateChain"`
 	Certificate     string `json:"certificate"`
+	CommonName      string `json:"commonName"`
 }
 
 func (d *dashboard) dfspCertificates(w http.ResponseWriter, r *http.Request) {
@@ -73,6 +75,15 @@ func (d *dashboard) dfspCertificates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	path := "/dfsps/" + req.DFSP
+	if req.Action == "vault-ca" {
+		ca, err := d.configuredCluster().dfspVaultCA(r.Context())
+		if err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, ca)
+		return
+	}
 	if req.Action == "status" {
 		ca, enrollment, err := mcm.current(r.Context(), path)
 		if err != nil {
@@ -80,7 +91,7 @@ func (d *dashboard) dfspCertificates(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var ledgerStatus string
-		sandboxID := sandboxEnrollmentID(req.DFSP, ca, enrollment)
+		sandboxID := d.sandboxEnrollmentID(req.DFSP, ca, enrollment)
 		if participants, err := d.cluster.participants(r.Context()); err == nil {
 			ledgerStatus = "Participant missing"
 			for _, participant := range participants {
@@ -93,17 +104,40 @@ func (d *dashboard) dfspCertificates(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
+		commonName := ""
+		if csr, err := parseDFSPCSR(enrollment.CSR); err == nil {
+			commonName = csr.Subject.CommonName
+		}
+		ready := ca.Root != "" && validateClientCertificate(enrollment.CSR, enrollment.Certificate, ca) == nil && enrollment.Validation == "VALID"
+		result := map[string]any{
 			"caRegistered": ca.Root != "", "enrollment": enrollment.ID.String(), "csr": enrollment.CSR,
 			"state": enrollment.State, "validation": enrollment.Validation, "ledger": ledgerStatus,
 			"sandboxID": sandboxID,
-			"ready":     ca.Root != "" && validateClientCertificate(enrollment.CSR, enrollment.Certificate, ca) == nil && enrollment.Validation == "VALID",
-		})
+			"ready":     ready, "csrCommonName": commonName, "vaultConfigured": d.configuredCluster().vault.Address != "",
+		}
+		if ready {
+			result["certificate"] = enrollment.Certificate
+			result["rootCertificate"] = ca.Root
+			result["intermediateChain"] = ca.Chain
+		}
+		writeJSON(w, http.StatusOK, result)
 		return
 	}
-	if !slices.Contains([]string{"csr", "sign", "upload", "onboard", "setup-simulator"}, req.Action) || (req.Action != "csr" && !req.Confirmed) ||
-		(req.Action == "sign" && (req.VaultToken == "" || d.vaultFile == "" || !dfspID.MatchString(strings.ToLower(req.DFSP)))) {
+	if !slices.Contains([]string{"csr", "sign", "sign-real", "upload", "onboard", "onboard-real", "setup-simulator"}, req.Action) || (req.Action != "csr" && !req.Confirmed) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "confirm the certificate action and provide the required credentials"})
+		return
+	}
+	if req.Action == "sign" {
+		id := strings.ToLower(req.DFSP)
+		vaultIssuer := (req.Issuer == "" || req.Issuer == "vault") && req.VaultToken != ""
+		rasulIssuer := req.Issuer == "rasul" && req.VaultToken == ""
+		if d.vaultFile == "" || !dfspID.MatchString(id) || !isParticipantID(id) || (!vaultIssuer && !rasulIssuer) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "select a simulator issuer and provide its required credentials"})
+			return
+		}
+	}
+	if req.Action == "sign-real" && (req.VaultToken != "" || (req.CommonName != "" && !dnsSubdomain(req.CommonName))) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "use the configured Vault issuer and enter a valid DNS name for an unnamed CSR"})
 		return
 	}
 	d.startOperation(w, "dfsp-certificate", req.DFSP, "Checking the current Connection Manager enrollment", func(ctx context.Context, progress func(string)) error {
@@ -206,12 +240,15 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 	if req.Action == "setup-simulator" {
 		return d.setupEnrolledSimulator(ctx, mcm, path, req, ca, enrollment, progress)
 	}
-	if req.Action == "onboard" {
+	if req.Action == "onboard" || req.Action == "onboard-real" {
 		if enrollment.State != "CERT_SIGNED" || enrollment.Validation != "VALID" {
 			return errors.New("complete certificate validation before onboarding")
 		}
 		if err := validateClientCertificate(enrollment.CSR, enrollment.Certificate, ca); err != nil {
 			return err
+		}
+		if req.Action == "onboard-real" {
+			return d.onboardRealDFSP(ctx, mcm, path, req, ca, enrollment, progress)
 		}
 		progress("Publishing the DFSP certificate bundle and IP whitelist through Connection Manager")
 		return mcm.call(ctx, "POST", path+"/onboard", nil, nil)
@@ -227,6 +264,12 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 	certificate := req.Certificate
 	if req.Action == "sign" {
 		requestedCA, certificate, err = d.signSandboxDFSPCertificate(ctx, req, ca, enrollment, progress)
+		if err != nil {
+			return err
+		}
+	}
+	if req.Action == "sign-real" {
+		requestedCA, certificate, err = d.configuredCluster().signRealDFSPCertificate(ctx, req.CommonName, ca, enrollment, progress)
 		if err != nil {
 			return err
 		}
@@ -262,7 +305,7 @@ func (d *dashboard) applyDFSPCertificate(ctx context.Context, mcm mcmCertificate
 }
 
 func (d *dashboard) setupEnrolledSimulator(ctx context.Context, mcm mcmCertificateClient, path string, req dfspCertificateRequest, ca mcmCA, enrollment mcmEnrollment, progress func(string)) error {
-	id := sandboxEnrollmentID(req.DFSP, ca, enrollment)
+	id := d.sandboxEnrollmentID(req.DFSP, ca, enrollment)
 	if id == "" {
 		return errors.New("sign and validate this DFSP with the Rasul sandbox issuer before setting up its simulator")
 	}

@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Rasul · DFSP testing</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/dfsp-testing.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="layout top-inner">
+      <a class="brand testing-home" href="/">Rasul</a>
+      <a class="testing-home" href="/">Deployments</a>
+    </div>
+  </header>
+  <main class="layout">
+    <div class="section-head">
+      <h1>DFSP testing</h1>
+      <a id="ttk-link" class="testing-link" href="/" hidden>Open Testing Toolkit</a>
+    </div>
+    <p class="summary">Test a transfer between two Rasul-managed sandbox simulators.</p>
+    <section class="panel" aria-labelledby="test-pair-title">
+      <div class="section-head">
+        <h2 id="test-pair-title">Participants</h2>
+        <button type="button" class="secondary small" id="swap">Reverse direction</button>
+      </div>
+      <form id="test-form" class="test-form">
+        <div class="test-fields">
+          <div><label for="payer">Payer DFSP</label><select id="payer" name="payer" required></select></div>
+          <div><label for="payee">Payee DFSP</label><select id="payee" name="payee" required></select></div>
+          <div><label for="currency">Currency</label><input id="currency" name="currency" value="LRD" maxlength="3" pattern="[A-Za-z]{3}" required></div>
+          <div><label for="payer-phone">Payer test MSISDN</label><input id="payer-phone" name="payerPhone" value="12025550141" inputmode="numeric" maxlength="11" pattern="120255501[0-9]{2}" required></div>
+          <div><label for="payee-phone">Payee test MSISDN</label><input id="payee-phone" name="payeePhone" value="12025550142" inputmode="numeric" maxlength="11" pattern="120255501[0-9]{2}" required></div>
+          <div><label for="test-amount">Transfer amount</label><input id="test-amount" name="amount" value="1" inputmode="decimal" maxlength="9" required></div>
+        </div>
+        <p class="hint" id="pair-help">Loading deployed simulators…</p>
+        <div class="hub-actions">
+          <button type="button" class="secondary" data-action="check">Check connections and accounts</button>
+          <button type="button" class="secondary" data-action="lookup">Look up payee</button>
+          <button type="submit" class="primary" data-action="quote">Request quote</button>
+        </div>
+      </form>
+      <div class="table-wrap" id="accounts" hidden>
+        <table><thead><tr><th>DFSP</th><th>Currency</th><th>Settlement position</th><th>Transfer position</th><th>Debit cap</th></tr></thead><tbody id="account-rows"></tbody></table>
+      </div>
+    </section>
+    <section class="panel releases" aria-labelledby="test-setup-title">
+      <h2 id="test-setup-title">Sandbox test data</h2>
+      <p class="hint">Create the private MSISDN oracle once per Hub. The test customer action uses reserved numbers in the range 12025550100–12025550199.</p>
+      <div class="hub-actions">
+        <button type="button" class="secondary" data-action="install-oracle">Set up private MSISDN oracle</button>
+        <button type="button" class="secondary" data-action="prepare">Register both test customers</button>
+      </div>
+      <div class="test-funding">
+        <div><label for="funding">Payer liquidity and debit cap target</label><input id="funding" value="10" inputmode="decimal" maxlength="9"></div>
+        <button type="button" class="secondary" data-action="fund">Prepare payer sandbox funds</button>
+      </div>
+      <p class="hint">Prepare funds for each DFSP when testing both directions.</p>
+    </section>
+    <section class="panel releases" aria-labelledby="test-run-title">
+      <h2 id="test-run-title">Quote and transfer</h2>
+      <p id="test-status" role="status" aria-live="polite"></p>
+      <dl id="run-info" class="test-run" hidden></dl>
+      <div class="hub-actions">
+        <button type="button" class="primary" id="confirm-transfer" disabled>Confirm sandbox transfer</button>
+        <button type="button" class="secondary" id="transfer-status" disabled>Check transfer status</button>
+      </div>
+    </section>
+    <section class="panel releases" aria-labelledby="ttk-export-title">
+      <h2 id="ttk-export-title">Testing Toolkit collection</h2>
+      <p class="hint">Export the participants, test numbers, currency, and amount selected above. Import the JSON into Testing Toolkit’s Collection Manager and run it there. Each direction can run once within 24 hours.</p>
+      <div class="test-funding">
+        <div>
+          <label for="collection-name">Collection name</label>
+          <select id="collection-name" disabled>
+            <option value="smoke">Smoke test</option>
+            <option value="transfer">Transfer test</option>
+            <option value="custom">Custom name…</option>
+          </select>
+        </div>
+        <div id="custom-collection" hidden>
+          <label for="custom-collection-name">Custom collection name</label>
+          <input id="custom-collection-name" maxlength="80" pattern="[A-Za-z0-9][A-Za-z0-9 _\-]{0,79}" required disabled>
+        </div>
+        <label class="check"><input id="both-directions" type="checkbox"> Include the reverse direction</label>
+        <button type="button" class="secondary" data-action="export-ttk">Download TTK collection</button>
+      </div>
+      <p class="hint" id="ttk-export-status" role="status"></p>
+    </section>
+    <section class="panel releases" aria-labelledby="test-log-title">
+      <div class="section-head">
+        <h2 id="test-log-title">API logs</h2>
+        <button type="button" class="secondary small" id="download-log" disabled>Download JSON</button>
+      </div>
+      <p class="hint" id="no-trace">Run an action to see its requests and responses.</p>
+      <pre class="test-json" id="setup-log" hidden></pre>
+      <div id="traces"></div>
+    </section>
+    <section class="panel releases" aria-labelledby="test-history-title">
+      <h2 id="test-history-title">Recent test runs</h2>
+      <p class="hint" id="test-history-help" role="status">Loading saved tests…</p>
+      <div class="table-wrap" id="test-history" hidden>
+        <table><thead><tr><th>Route</th><th>Amount</th><th>State</th><th>Updated</th><th>Transfer ID</th></tr></thead><tbody id="test-history-rows"></tbody></table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

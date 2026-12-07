@@ -28,6 +28,7 @@ func (d *dashboard) browserServices(w http.ResponseWriter, r *http.Request) {
 		MCM             string `json:"mcm"`
 		MCMInstall      bool   `json:"mcmInstall"`
 		MCMInstallError string `json:"mcmInstallError,omitempty"`
+		MCMRepair       bool   `json:"mcmRepair"`
 	}
 	result := status{Toolkit: "unknown", MCM: "unknown"}
 	if _, err := d.mcmValuesPath(); err != nil {
@@ -54,8 +55,21 @@ func (d *dashboard) browserServices(w http.ResponseWriter, r *http.Request) {
 		}
 		if result.MCM != "legacy" {
 			if releases, err := d.cluster.releases(ctx, mcmNamespace); err == nil {
-				if action, _ := mcmReleaseAction(releases); action == "upgrade" {
-					result.MCM = "failed"
+				for _, item := range releases {
+					if item.Name != mcmRelease || !item.isChart(mcmChart) {
+						continue
+					}
+					switch {
+					case item.Status == "failed":
+						result.MCM = "failed"
+						result.MCMRepair = item.Chart == mcmChart+"-"+mcmVersion
+					case mcmPending(item.Status):
+						result.MCM = item.Status
+						if latest, err := d.cluster.latestMCMRevision(ctx); err == nil {
+							result.MCMRepair = latest.Status == item.Status && latest.retryable(time.Now(), d.cluster.timeout)
+						}
+					}
+					break
 				}
 			}
 		}

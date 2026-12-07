@@ -140,7 +140,10 @@ func (b ubuntuSetup) apply(ctx context.Context, progress func(string)) error {
 			return fmt.Errorf("%s: %w", stage.label, err)
 		}
 	}
-	progress("Mojaloop setup complete. Open Testing Toolkit from Browser access.")
+	if err := b.setupFinance(ctx, progress); err != nil {
+		return err
+	}
+	progress("Mojaloop setup complete. Open Testing Toolkit or Finance Portal from Browser access.")
 	return nil
 }
 

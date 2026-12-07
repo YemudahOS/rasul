@@ -61,6 +61,12 @@ func subprocess(ctx context.Context, program string, args ...string) *exec.Cmd {
 		program = path
 	}
 	cmd := exec.CommandContext(ctx, program, args...)
+	if filepath.Base(program) == "helm" && len(args) >= 6 && args[0] == "--kubeconfig" &&
+		(args[4] == "install" || args[4] == "upgrade") && args[5] == mcmRelease && runtime.GOOS != "windows" {
+		// Let Helm record a canceled install or upgrade before forcibly stopping it.
+		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+		cmd.WaitDelay = 15 * time.Second
+	}
 	env := cmd.Environ()
 	cmd.Env = make([]string, 0, len(env))
 	for _, entry := range env {
@@ -276,6 +282,13 @@ func (c cluster) setupSimulator(ctx context.Context, req deploymentRequest, prog
 	if !ready {
 		return errors.New("deploy the Hub switch before deploying a simulator")
 	}
+	realRecord, err := c.kubectl(ctx, nil, "-n", c.namespace, "get", "configmap", realDFSPRecordName(req.DFSP), "--ignore-not-found", "-o", "name")
+	if err != nil {
+		return fmt.Errorf("check the participant's adapter type: %w", err)
+	}
+	if len(bytes.TrimSpace(realRecord)) != 0 {
+		return errors.New("this participant is registered as a real DFSP and requires a real adapter")
+	}
 
 	if req.sandboxCurrency != "" {
 		if _, err := c.managedNamespace(ctx, req.DFSP, namespace); err != nil {
@@ -373,6 +386,10 @@ func (c cluster) prepareSimulator(ctx context.Context, namespace string) error {
 	if _, err := c.kubectl(ctx, []byte(policy), "--namespace", namespace, "apply", "-f", "-"); err != nil {
 		return err
 	}
+	return c.ensureDFSPSigningKey(ctx, namespace)
+}
+
+func (c cluster) ensureDFSPSigningKey(ctx context.Context, namespace string) error {
 	found, err := c.kubectl(ctx, nil, "--namespace", namespace, "get", "secret", "dfsp-jws", "--ignore-not-found", "-o", "name")
 	if err != nil || len(bytes.TrimSpace(found)) != 0 {
 		return err

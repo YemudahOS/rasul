@@ -80,7 +80,9 @@ func TestDFSPInventory(t *testing.T) {
 			t.Fatalf("unexpected inventory response: %d %s", response.Code, response.Body)
 		}
 		if ledgerAvailable {
-			want := []dfspParticipant{{"aFsp", true, false}, {"realbank", false, true}, {"simfsp", true, true}}
+			want := []dfspParticipant{
+				{ID: "aFsp", Active: true}, {ID: "realbank", Real: true}, {ID: "simfsp", Active: true, Deployable: true},
+			}
 			if !slices.Equal(result.Participants, want) || result.ParticipantError != "" {
 				t.Fatalf("unexpected participants: %+v", result)
 			}

@@ -1,0 +1,43 @@
+role-assignment-service:
+  enabled: false
+reporting-hub-bop-role-ui:
+  enabled: false
+reporting-hub-bop-trx-ui:
+  enabled: false
+reporting-hub-bop-settlements-ui:
+  enabled: false
+reporting-hub-bop-api-svc:
+  enabled: false
+reporting-hub-bop-experience-api-svc:
+  enabled: false
+reporting-legacy-api:
+  enabled: false
+reporting-events-processor-svc:
+  enabled: false
+reporting-aggregator-svc:
+  enabled: false
+reporting-hub-bop-shell:
+  ingress:
+    enabled: false
+  configFiles:
+    config.json:
+      AUTH_ENABLED: "false"
+      REMOTE_API_BASE_URL: /
+      TITLE: Mojaloop Finance Portal
+      TITLE_IMAGE: ""
+      DFSP_IMG: ""
+    remotes.json:
+      positions:
+        path: /finance/positions
+        label: Financial Positions
+        menuComponent: Menu
+        appComponent: App
+        baseUrl: /finance/module
+        url: /finance/module/app.js
+        appName: reporting_hub_bop_positions_ui
+reporting-hub-bop-positions-ui:
+  ingress:
+    enabled: false
+  configFiles:
+    runtime-env.js: |
+      window.positionsEnv = { CENTRAL_LEDGER_ENDPOINT: '/finance/ledger' };

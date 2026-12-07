@@ -38,6 +38,10 @@ func (c cluster) ledgerPath() string {
 }
 
 func (c cluster) planCallbacks(ctx context.Context, dfsp, namespace string) ([]endpoint, error) {
+	return c.planCallbackBase(ctx, dfsp, "http://dfsp-sim-"+dfsp+"-scheme-adapter."+namespace+".svc.cluster.local:4000")
+}
+
+func (c cluster) planCallbackBase(ctx context.Context, dfsp, base string) ([]endpoint, error) {
 	path := c.participantsPath() + "/" + dfsp
 	out, err := c.kubectl(ctx, nil, "get", "--raw", path)
 	if err != nil {
@@ -66,13 +70,12 @@ func (c cluster) planCallbacks(ctx context.Context, dfsp, namespace string) ([]e
 	for _, entry := range existing {
 		current[entry.Type] = entry.Value
 	}
-	base := "http://dfsp-sim-" + dfsp + "-scheme-adapter." + namespace + ".svc.cluster.local:4000"
 	var missing []endpoint
 	for _, callback := range sandboxCallbacks {
 		value := base + callback.Value
 		if previous, exists := current[callback.Type]; exists {
 			if previous != value {
-				return nil, fmt.Errorf("%s already has a different %s callback; use a separate sandbox DFSP ID", dfsp, callback.Type)
+				return nil, fmt.Errorf("%s already has a different %s callback; review that endpoint in the Hub ledger", dfsp, callback.Type)
 			}
 			continue
 		}
@@ -82,7 +85,11 @@ func (c cluster) planCallbacks(ctx context.Context, dfsp, namespace string) ([]e
 }
 
 func (c cluster) connectCallbacks(ctx context.Context, dfsp, namespace string) error {
-	missing, err := c.planCallbacks(ctx, dfsp, namespace)
+	return c.connectCallbackBase(ctx, dfsp, "http://dfsp-sim-"+dfsp+"-scheme-adapter."+namespace+".svc.cluster.local:4000")
+}
+
+func (c cluster) connectCallbackBase(ctx context.Context, dfsp, base string) error {
+	missing, err := c.planCallbackBase(ctx, dfsp, base)
 	if err != nil {
 		return err
 	}
@@ -91,11 +98,11 @@ func (c cluster) connectCallbacks(ctx context.Context, dfsp, namespace string) e
 		if err != nil {
 			return err
 		}
-		if _, err := c.kubectl(ctx, body, "create", "--raw", c.participantsPath()+"/"+dfsp+"/endpoints", "-f", "-"); err != nil {
+		if _, err := c.ledgerRequest(ctx, body, "create", "--raw", c.participantsPath()+"/"+dfsp+"/endpoints", "-f", "-"); err != nil {
 			return fmt.Errorf("register %s: %w", callback.Type, err)
 		}
 	}
-	if remaining, err := c.planCallbacks(ctx, dfsp, namespace); err != nil {
+	if remaining, err := c.planCallbackBase(ctx, dfsp, base); err != nil {
 		return err
 	} else if len(remaining) != 0 {
 		return errors.New("the Hub did not confirm all callback URLs")

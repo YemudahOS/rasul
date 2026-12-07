@@ -29,6 +29,8 @@ func TestDeploySimulatorUsesDedicatedNamespace(t *testing.T) {
 			t.Fatal("DFSP namespace missing prefix")
 		case strings.Contains(cmd, "get namespace dfsp-examplefsp"), strings.Contains(cmd, "get secret dfsp-jws"):
 			return nil, nil
+		case strings.Contains(cmd, "get configmap rasul-real-dfsp-examplefsp"):
+			return nil, nil
 		case strings.Contains(cmd, "list --all -o json --namespace dfsp-examplefsp"):
 			return []byte("[]"), nil
 		case strings.Contains(cmd, "create -f -"):

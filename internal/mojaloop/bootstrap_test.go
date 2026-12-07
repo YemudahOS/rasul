@@ -56,6 +56,9 @@ func TestUbuntuSetupReusesLocalClusterAndDeploysInOrder(t *testing.T) {
 				t.Fatalf("node readiness before usable kubeconfig: %v, %s", err, data)
 			}
 		case program == "helm" && slices.Contains(args, "list"):
+			if len(installed) == 2 {
+				return []byte(`[{"name":"switch","namespace":"mojaloop","chart":"mojaloop-16.0.0","status":"deployed"}]`), nil
+			}
 			if len(installed) > 0 {
 				return []byte(`[{"name":"backend","chart":"example-mojaloop-backend-16.0.0","status":"deployed"}]`), nil
 			}
@@ -64,6 +67,8 @@ func TestUbuntuSetupReusesLocalClusterAndDeploysInOrder(t *testing.T) {
 			return []byte("image: bitnami/mongodb:6.0.1\nclassName: \"nginx\"\n"), nil
 		case program == "helm" && args[0] == "install":
 			installed = append(installed, args[1])
+		case program == "helm" && slices.Contains(args, "upgrade") && slices.Contains(args, financeRelease):
+			installed = append(installed, financeRelease)
 		default:
 			t.Fatalf("unexpected command %s %v", program, args)
 		}
@@ -75,7 +80,7 @@ func TestUbuntuSetupReusesLocalClusterAndDeploysInOrder(t *testing.T) {
 	if err := b.apply(context.Background(), func(string) {}); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(installed, []string{"backend", "switch"}) {
+	if !slices.Equal(installed, []string{"backend", "switch", financeRelease}) {
 		t.Fatalf("unexpected deployment order: %v", installed)
 	}
 }

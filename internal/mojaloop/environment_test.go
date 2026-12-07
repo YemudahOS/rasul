@@ -18,7 +18,7 @@ func TestEnvironmentReusesExistingHubAndSavesBrowserSettings(t *testing.T) {
 		command := strings.Join(args, " ")
 		switch {
 		case program == "helm" && strings.Contains(command, "list --all -o json --namespace mojaloop"):
-			return []byte(`[{"name":"switch","chart":"mojaloop-16.0.0","status":"deployed"}]`), nil
+			return []byte(`[{"name":"switch","namespace":"mojaloop","chart":"mojaloop-16.0.0","status":"deployed"},{"name":"rasul-finance","namespace":"mojaloop","chart":"finance-portal-5.1.4","status":"deployed"}]`), nil
 		case program == "kubectl" && strings.Contains(command, "get deployment switch-ml-testing-toolkit-frontend"):
 			return []byte(`{"spec":{"template":{"metadata":{"annotations":{"rasul.mojaloop.io/toolkit-api-url":"https://toolkit.example.com@4"}}}}}`), nil
 		case program == "kubectl" && strings.Contains(command, "get configmap switch-ml-testing-toolkit-frontend-config"):
