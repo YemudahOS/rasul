@@ -19,6 +19,7 @@
   <main class="layout">
     <h1>Mojaloop deployments</h1>
     <p class="summary">Set up a sandbox Hub or deploy a DFSP adapter and simulator.</p>
+    <p><a class="testing-link" href="/dfsp-testing.html">Open DFSP testing</a></p>
     <section class="panel setup-card" aria-labelledby="setup-title">
       <div>
         <h2 id="setup-title">Ubuntu server setup</h2>
@@ -81,15 +82,53 @@
             <option value="">Loading DFSP IDs…</option>
           </select>
           <p class="hint" id="dfsp-help" role="status">Reading participants from the Hub ledger.</p>
-          <label class="check">
-            <input name="callbacks" type="checkbox" checked>
-            <span>Connect Hub callbacks for this onboarded DFSP</span>
-          </label>
-          <button class="primary" type="submit" disabled>Deploy adapter</button>
+          <p class="hint" id="real-adapter-help" hidden>Real DFSPs use an adapter connected to their wallet or core banking system.</p>
+          <div id="simulator-adapter-controls">
+            <label class="check">
+              <input name="callbacks" type="checkbox" checked>
+              <span>Connect Hub callbacks for this onboarded DFSP</span>
+            </label>
+            <button class="primary" type="submit" disabled>Deploy adapter &amp; simulator</button>
+          </div>
+          <button class="primary" id="connect-real-adapter" type="button" hidden disabled>Connect real adapter</button>
         </form>
         <p class="hint"><a href="#dfsp-certificates-title">Set up a simulator from Connection Manager</a></p>
       </section>
     </div>
+    <dialog class="setup-dialog" id="real-adapter-dialog" aria-labelledby="real-adapter-title">
+      <h3 id="real-adapter-title">Connect real adapter</h3>
+      <form id="real-adapter-form">
+        <p class="form-error" id="real-adapter-error" role="alert" hidden></p>
+        <label for="real-adapter-mode">Connection method</label>
+        <select id="real-adapter-mode" name="mode">
+          <option value="existing">Use an existing adapter</option>
+          <option value="deploy">Deploy an SDK Scheme Adapter</option>
+        </select>
+        <div id="existing-adapter-fields">
+          <label for="real-adapter-callback">Adapter HTTPS callback address</label>
+          <input id="real-adapter-callback" name="callbackURL" type="url" placeholder="https://adapter-staging.example.com" required>
+          <p class="hint">Enter the origin of the running Mojaloop adapter, such as https://adapter-staging.example.com. Enter the health path separately.</p>
+        </div>
+        <div id="deploy-adapter-fields" hidden>
+          <p class="hint">Rasul deploys a private adapter on this cluster. The backend must implement the SDK Scheme Adapter’s DFSP backend API.</p>
+          <label for="real-adapter-backend">Backend address</label>
+          <input id="real-adapter-backend" name="backendURL" type="url" placeholder="https://wallet-staging.example.com" disabled>
+          <p class="hint">Enter the wallet or connector origin without an API path.</p>
+          <label for="real-adapter-backend-namespace">Wallet or connector Kubernetes namespace (optional)</label>
+          <select id="real-adapter-backend-namespace" name="backendNamespace" disabled>
+            <option value="">None (backend outside this cluster)</option>
+          </select>
+          <p class="hint" id="real-adapter-namespace-help" aria-live="polite">Select the namespace where the wallet or connector runs to give it access to the adapter’s private API on port 4001.</p>
+        </div>
+        <label for="real-adapter-health">Health endpoint path</label>
+        <input id="real-adapter-health" name="healthPath" type="text" value="/health" required>
+        <label class="check"><input name="confirmed" type="checkbox" required> I verified these are staging endpoints for this DFSP</label>
+        <div class="hub-actions">
+          <button class="primary" id="real-adapter-submit" type="submit">Verify and connect</button>
+          <button class="secondary" id="cancel-real-adapter" type="button">Cancel</button>
+        </div>
+      </form>
+    </dialog>
     <section class="panel releases" aria-labelledby="access-title">
       <h2 id="access-title">Browser access</h2>
       <p class="hint" id="browser-access-help">Forward a service to the machine running Rasul. For a remote server, use an SSH tunnel or a configured HTTPS route.</p>
@@ -111,6 +150,16 @@
           <button class="secondary small" type="button" data-action="stop" aria-label="Stop Hub and Testing Toolkit access" disabled>Stop</button>
         </div>
       </div>
+      <div class="forward">
+        <div>
+          <h3>Finance Portal</h3>
+          <a href="/finance/positions" id="finance-link" target="_blank" rel="noopener" hidden>Open Financial Positions ↗</a>
+          <p class="hint" id="finance-status" role="status">Checking deployment…</p>
+        </div>
+        <div class="forward-controls">
+          <button class="secondary small" id="install-finance" type="button" disabled>Deploy Finance Portal</button>
+        </div>
+      </div>
       <div class="forward" data-forward="mcm">
         <div>
           <h3>Connection Manager</h3>
@@ -121,6 +170,7 @@
         <div class="forward-controls">
           <span class="forward-state" role="status">Checking…</span>
           <button class="secondary small" id="install-mcm" type="button" aria-describedby="mcm-install-help" disabled>Install Connection Manager</button>
+          <button class="secondary small" id="repair-mcm" type="button" aria-describedby="mcm-install-help" hidden disabled>Repair Connection Manager</button>
           <button class="secondary small" type="button" data-action="start" aria-label="Start Connection Manager access" disabled>Start</button>
           <button class="secondary small" type="button" data-action="stop" aria-label="Stop Connection Manager access" disabled>Stop</button>
         </div>
@@ -299,13 +349,33 @@
           <p class="hint" id="certificate-setup-help">After validation, set up the simulator to prepare its Hub ledger accounts, deploy the adapter, and connect callbacks.</p>
         </div>
         <div id="certificate-real" hidden>
+          <label for="certificate-real-issuer">Certificate source</label>
+          <select id="certificate-real-issuer">
+            <option value="vault">Hub Vault CA for staging</option>
+            <option value="upload">Upload signed certificate</option>
+          </select>
+          <div id="certificate-real-vault">
+            <div id="certificate-common-name-field">
+              <label for="certificate-common-name">Hub client certificate DNS name</label>
+              <input id="certificate-common-name" autocomplete="off" placeholder="hub-participant-staging.example.com">
+            </div>
+            <p class="hint">Vault signs the existing CSR for seven days using Connection Manager’s Kubernetes identity.</p>
+            <button class="secondary small" type="button" id="certificate-download-vault-ca" disabled>Download Vault CA trust chain</button>
+          </div>
+          <div id="certificate-real-upload" hidden>
           <label for="certificate-leaf-file">Signed TLS client certificate (PEM)</label>
           <input id="certificate-leaf-file" type="file" accept=".pem,.crt,.cer">
           <label for="certificate-root-file">Root CA (PEM, required if no CA is registered)</label>
           <input id="certificate-root-file" type="file" accept=".pem,.crt,.cer">
           <label for="certificate-chain-file">Intermediate chain (PEM, optional)</label>
           <input id="certificate-chain-file" type="file" accept=".pem,.crt,.cer">
+          </div>
           <label class="check"><input id="certificate-confirm-ca" type="checkbox"> I verified the issuer is approved for this DFSP</label>
+          <div class="hub-actions" id="certificate-download-pems" hidden>
+            <button class="secondary small" type="button" data-pem="certificate">Download client certificate</button>
+            <button class="secondary small" type="button" data-pem="rootCertificate">Download root CA</button>
+            <button class="secondary small" type="button" data-pem="intermediateChain">Download intermediate chain</button>
+          </div>
         </div>
         <div class="hub-actions">
           <button class="primary" type="submit" id="certificate-apply" hidden disabled>Sign simulator certificate</button>

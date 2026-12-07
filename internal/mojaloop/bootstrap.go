@@ -62,9 +62,33 @@ func newUbuntuSetup(c cluster, managedConfig string) (*ubuntuSetup, string) {
 }
 
 func (b ubuntuSetup) apply(ctx context.Context, progress func(string)) error {
-	progress("Checking K3s and Helm on the Ubuntu server")
+	if err := b.prepareCluster(ctx, progress, true); err != nil {
+		return err
+	}
+	for _, stage := range []struct{ label, component string }{
+		{"Example backend", "example-backend"},
+		{"Hub and Testing Toolkit", "core"},
+	} {
+		if err := b.setup(ctx, deploymentRequest{Component: stage.component}, func(message string) {
+			progress(stage.label + " · " + message)
+		}); err != nil {
+			return fmt.Errorf("%s: %w", stage.label, err)
+		}
+	}
+	if err := b.setupFinance(ctx, progress); err != nil {
+		return err
+	}
+	progress("Mojaloop setup complete. Open Testing Toolkit or Finance Portal from Browser access.")
+	return nil
+}
+
+func (b ubuntuSetup) prepareCluster(ctx context.Context, progress func(string), withHelm bool) error {
+	progress("Checking Kubernetes on the Ubuntu server")
 	_, k3sErr := b.find("k3s")
-	_, helmErr := b.find("helm")
+	var helmErr error
+	if withHelm {
+		_, helmErr = b.find("helm")
+	}
 	if k3sErr != nil {
 		if _, err := os.Lstat(b.kubeconfig); !errors.Is(err, os.ErrNotExist) {
 			return errors.New("a kubeconfig already exists and K3s is missing; resolve the existing cluster configuration before installing K3s")
@@ -122,7 +146,9 @@ func (b ubuntuSetup) apply(ctx context.Context, progress func(string)) error {
 	if err := b.waitForNodes(ctx); err != nil {
 		return err
 	}
-
+	if !withHelm {
+		return nil
+	}
 	progress("Checking Helm access to the cluster")
 	check, done := context.WithTimeout(ctx, 20*time.Second)
 	_, err = b.releases(check, "")
@@ -130,17 +156,6 @@ func (b ubuntuSetup) apply(ctx context.Context, progress func(string)) error {
 	if err != nil {
 		return fmt.Errorf("check Helm access: %w", err)
 	}
-	for _, stage := range []struct{ label, component string }{
-		{"Example backend", "example-backend"},
-		{"Hub and Testing Toolkit", "core"},
-	} {
-		if err := b.setup(ctx, deploymentRequest{Component: stage.component}, func(message string) {
-			progress(stage.label + " · " + message)
-		}); err != nil {
-			return fmt.Errorf("%s: %w", stage.label, err)
-		}
-	}
-	progress("Mojaloop setup complete. Open Testing Toolkit from Browser access.")
 	return nil
 }
 

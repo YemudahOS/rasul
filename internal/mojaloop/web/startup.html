@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Choose a Rasul dashboard</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/startup.js" defer></script>
+</head>
+<body>
+  <header class="top"><div class="layout top-inner"><span class="brand">Rasul</span></div></header>
+  <main class="layout">
+    <h1>Set up this server</h1>
+    <p class="summary">Choose the role this server will run.</p>
+    <p id="startup-error" role="alert" class="panel" hidden></p>
+    <div class="role-grid">
+      <section class="panel">
+        <h2>Hub operator</h2>
+        <p>Deploy the Mojaloop Hub and its tools, onboard participants, and manage Hub callbacks.</p>
+        <button class="primary" type="button" data-role="hub">Continue as Hub operator</button>
+      </section>
+      <section class="panel">
+        <h2>DFSP operator</h2>
+        <p>Deploy a Scheme Adapter on this server, connect a wallet or core system, and join an existing Hub.</p>
+        <button class="primary" type="button" data-role="dfsp">Continue as DFSP operator</button>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

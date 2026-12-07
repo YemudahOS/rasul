@@ -28,26 +28,32 @@ type operation struct {
 }
 
 type dashboard struct {
-	context          context.Context
-	cluster          cluster
-	password         [32]byte
-	forwards         *forwardManager
-	publicOrigin     publicOrigin
-	mcmURL           string
-	mcmValues        string
-	environmentFile  string
-	savedEnvironment environmentSettings
-	vaultFile        string
-	vaultSettings    vaultSettings
-	bootstrap        *ubuntuSetup
-	setupUnavailable string
-	mu               sync.Mutex
-	latest           operation
+	context              context.Context
+	cluster              cluster
+	password             [32]byte
+	forwards             *forwardManager
+	publicOrigin         publicOrigin
+	mcmURL               string
+	mcmValues            string
+	environmentFile      string
+	savedEnvironment     environmentSettings
+	vaultFile            string
+	vaultSettings        vaultSettings
+	bootstrap            *ubuntuSetup
+	setupUnavailable     string
+	roleFile             string
+	role                 string
+	dfsp                 cluster
+	dfspBootstrap        *ubuntuSetup
+	dfspSetupUnavailable string
+	mu                   sync.Mutex
+	latest               operation
+	testingMu            sync.Mutex
 }
 
 func newDashboard(ctx context.Context, target cluster, password string) *dashboard {
 	return &dashboard{
-		context: ctx, cluster: target, password: sha256.Sum256([]byte(password)),
+		context: ctx, cluster: target, password: sha256.Sum256([]byte(password)), role: roleHub,
 		forwards: newForwardManager(ctx, target.runPortForward),
 	}
 }
@@ -60,12 +66,34 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("POST /api/deployments", d.deploy)
 	mux.HandleFunc("POST /api/dfsps/remove", d.removeAdapter)
 	mux.HandleFunc("POST /api/dfsps/certificates", d.dfspCertificates)
+	mux.HandleFunc("POST /api/dfsps/real-adapter", d.connectRealAdapter)
+	mux.HandleFunc("GET /api/dfsps/adapter-namespaces", d.listAdapterNamespaces)
+	mux.HandleFunc("GET /api/dfsp-testing", d.dfspTestingInventory)
+	mux.HandleFunc("GET /api/dfsp-testing/runs", d.dfspTestingRuns)
+	mux.HandleFunc("POST /api/dfsp-testing", d.dfspTesting)
+	mux.HandleFunc("POST /api/dfsp-testing/collections", d.exportTTKCollection)
 	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
 	mux.HandleFunc("GET /api/browser-access", d.browserAccess)
 	mux.HandleFunc("GET /api/hub/participants", d.hubParticipants)
+	mux.HandleFunc("POST /api/finance/install", func(w http.ResponseWriter, r *http.Request) {
+		var req struct{}
+		if !decodeRequest(w, r, &req) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid Finance Portal deployment request"})
+			return
+		}
+		d.startOperation(w, "finance", "", "Starting Finance Portal deployment", d.cluster.setupFinance)
+	})
+	mux.HandleFunc("GET /finance/", d.financeWeb)
+	mux.HandleFunc("GET /finance/ledger/", d.financeLedger)
+	mux.HandleFunc("PUT /finance/ledger/", d.financeLedger)
+	mux.HandleFunc("POST /finance/ledger/", d.financeLedger)
+	for _, asset := range []string{"/config.json", "/remotes.json", "/runtime-env.js", "/images/"} {
+		mux.HandleFunc("GET "+asset, d.financeWeb)
+	}
 	mux.HandleFunc("GET /api/browser-services", d.browserServices)
 	mux.HandleFunc("POST /api/toolkit/configure", d.configureToolkit)
 	mux.HandleFunc("POST /api/mcm/install", d.installMCM)
+	mux.HandleFunc("POST /api/mcm/repair", d.repairMCM)
 	mux.HandleFunc("POST /api/mcm/database", d.configureMCMDatabase)
 	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/setup", d.setupStatus)
@@ -83,7 +111,15 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("POST /api/vault/prepare-k3s-tls", d.prepareVaultK3sTLS)
 	mux.HandleFunc("POST /api/vault/connect", d.connectMCMVault)
 	static, _ := fs.Sub(webFiles, "web")
-	mux.Handle("GET /", http.FileServerFS(static))
+	files := http.FileServerFS(static)
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) {
+		if financeShellAsset.MatchString(r.URL.Path) {
+			d.financeWeb(w, r)
+			return
+		}
+		files.ServeHTTP(w, r)
+	})
+	startup, dfsp := d.startupRoutes(static), d.dfspRoutes(static)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -93,6 +129,11 @@ func (d *dashboard) routes() http.Handler {
 			http.Error(w, "open the dashboard on localhost or at its configured HTTPS address", http.StatusForbidden)
 			return
 		}
+		role := d.currentRole()
+		if role == roleHub && r.Method == http.MethodPost && r.URL.Path == ttkScenarioPath && origin == d.publicOrigin.url {
+			d.runTTKScenario(w, r)
+			return
+		}
 		user, pass, ok := r.BasicAuth()
 		hash := sha256.Sum256([]byte(pass))
 		if !ok || user != "operator" || subtle.ConstantTimeCompare(hash[:], d.password[:]) != 1 {
@@ -100,14 +141,21 @@ func (d *dashboard) routes() http.Handler {
 			http.Error(w, "sign in to Rasul", http.StatusUnauthorized)
 			return
 		}
-		if r.Method == http.MethodPost {
+		if r.Method == http.MethodPost || r.Method == http.MethodPut {
 			origins := r.Header.Values("Origin")
 			if len(origins) != 1 || origins[0] != origin {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "submit changes from the dashboard"})
 				return
 			}
 		}
-		mux.ServeHTTP(w, r)
+		switch role {
+		case roleHub:
+			mux.ServeHTTP(w, r)
+		case roleDFSP:
+			dfsp.ServeHTTP(w, r)
+		default:
+			startup.ServeHTTP(w, r)
+		}
 	})
 }
 
@@ -121,13 +169,16 @@ func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
 	}
 	result := []release{}
 	backendDeployed, switchDeployed := d.cluster.hubDeploymentState(releases)
+	financeDeployed := false
 	for _, item := range releases {
 		hub := item.Namespace == d.cluster.namespace &&
 			(item.Name == d.cluster.switchRelease || item.Name == d.cluster.backendRelease || item.Name == "mcm")
 		simulator := strings.HasPrefix(item.Namespace, "dfsp-") && strings.HasPrefix(item.Chart, "mojaloop-simulator-")
 		mcm := strings.HasPrefix(item.Chart, "connection-manager-")
 		vault := item.Namespace == vaultNamespace && item.Name == vaultChart
-		if hub || simulator || mcm || vault {
+		finance := item.Namespace == d.cluster.namespace && item.Name == financeRelease && item.isChart(financeChart)
+		financeDeployed = financeDeployed || (finance && item.Status == "deployed")
+		if hub || simulator || mcm || vault || finance {
 			result = append(result, item)
 		}
 	}
@@ -138,8 +189,9 @@ func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
 		AdapterVersion  string    `json:"adapterVersion"`
 		BackendDeployed bool      `json:"backendDeployed"`
 		SwitchDeployed  bool      `json:"switchDeployed"`
+		FinanceDeployed bool      `json:"financeDeployed"`
 		Releases        []release `json:"releases"`
-	}{d.cluster.context, d.cluster.namespace, hubVersion, simulatorVersion, backendDeployed, switchDeployed, result})
+	}{d.cluster.context, d.cluster.namespace, hubVersion, simulatorVersion, backendDeployed, switchDeployed, financeDeployed, result})
 }
 
 func (c cluster) hubDeploymentState(releases []release) (backend, hub bool) {
@@ -202,10 +254,10 @@ func (d *dashboard) startOperation(w http.ResponseWriter, component, dfsp, messa
 	d.latest = current
 	d.mu.Unlock()
 	timeout := 3*d.cluster.timeout + 2*time.Minute
-	if component == "setup" {
-		timeout = 2*d.cluster.timeout + 20*time.Minute
+	if component == "setup" || component == "dfsp-deploy" {
+		timeout = 3*d.cluster.timeout + 20*time.Minute
 	} else if component == "environment" {
-		timeout = 3*d.cluster.timeout + 25*time.Minute
+		timeout = 4*d.cluster.timeout + 25*time.Minute
 	}
 	go d.run(timeout, run)
 	writeJSON(w, http.StatusAccepted, current)

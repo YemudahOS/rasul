@@ -27,7 +27,8 @@ private sandbox.
 4. Click **Set up Mojaloop** and confirm. Rasul reports its progress as it
    installs K3s `v1.29.15+k3s1` and Helm `v3.17.4` where needed, prepares
    the private kubeconfig, waits for ready nodes, and deploys backend and Hub
-   chart `16.0.0`. The Hub chart includes the Testing Toolkit. **Operation
+   chart `16.0.0`. The Hub chart includes the Testing Toolkit. Rasul then
+   deploys Finance Portal for the Hub. **Operation
    logs** shows stage messages and installer output as it arrives. The latest
    run's output stays visible until another run starts or Rasul restarts.
 5. Select **Set up Vault on K3s**. In **Initialize or unseal Vault**, initialize
@@ -39,7 +40,8 @@ private sandbox.
    HTTPS addresses, and select the sandbox MCM settings. Rasul prepares Hub
    MySQL, installs MCM, and configures browser access through Traefik. Set up
    any external Cloudflare routes or access policies from your Cloudflare account.
-8. Open the Testing Toolkit or Connection Manager from **Browser access**.
+8. Open the Testing Toolkit, Connection Manager, or **Financial Positions**
+   from **Browser access**.
    Onboard DFSPs and deploy their adapters from the dashboard.
 
 Rasul reuses an existing local K3s installation, installed Helm, and deployed
@@ -71,6 +73,21 @@ the HTTPS addresses and forward preference in a private local settings file
 for the selected cluster. MCM values pasted in the setup dialog are not saved
 in that settings file. Bootstrap of external identity/PKI services and
 publishing protected Cloudflare routes still happen in those systems.
+
+### Finance Portal
+
+Rasul installs the Mojaloop Business Operations Framework Finance Portal chart
+`5.1.4` during **Set up Mojaloop** and **Complete environment setup**. For an
+existing Hub, **Browser access → Deploy Finance Portal** installs it on its own.
+Open **Financial Positions** from the same section to review participant
+balances, positions, and Net Debit Caps.
+
+The portal runs its shell and Financial Positions module as private services.
+Its browser URL is `/finance/positions` on the Rasul dashboard origin. It uses
+Rasul’s operator sign-in and does not need another Cloudflare route. Everyone
+with the Rasul operator credentials has access to the module's financial
+actions, including Net Debit Cap changes. The chart's separate settlement and
+reporting modules are outside this configuration.
 
 ## 1. Install K3s and Helm
 
@@ -311,8 +328,12 @@ Click **Browser access → Install Connection Manager**. Rasul installs the
 pinned chart as release `mcm` in `mcm-test`, using ClusterIP for the API and UI
 services. It waits for the migration and workloads and shows progress in
 **Operation logs**. The Hub release is separate from this installation.
-If installation of the pinned chart fails, use the same button and Helm
-values to retry the MCM release.
+If the pinned release fails or an interrupted Helm operation remains pending
+past its timeout, click **Browser access → Repair Connection Manager**. First
+check that the previous Helm operation has ended. Rasul retries with the
+release's saved values and keeps the existing database and Vault settings.
+Each retry runs a new migration Job. If values need to change after a failed
+installation, use **Configure Connection Manager** to supply them.
 
 For an HTTPS link, configure a protected route to the chart's ingress. With
 Traefik, the MCM route can use the same server port `8080` as the Toolkit if
@@ -342,9 +363,15 @@ authentication, enter an operator bearer token and refresh the list.
   reuses the enrollment, registers the public trust chain, and validates
   the client certificate through MCM. The certificate covers the adapter’s
   internal service name and expires after seven days.
-- **Real DFSP** lets you download the current CSR and upload the signed client
-  certificate and approved CA chain. Rasul verifies the signature chain,
-  validity dates, client usage, and CSR match before submitting the files.
+- **Real DFSP** offers **Hub Vault CA for staging** and **Upload signed
+  certificate**. Download the Vault CA trust chain to share with the DFSP
+  and confirm they approve the issuer. Enter the Hub client DNS name if the
+  CSR does not contain one. **Sign and validate with Vault** issues a seven-day
+  client certificate from the existing CSR using Connection Manager’s Vault
+  identity. Download the certificate, root CA, and intermediate chain after
+  validation. For an external issuer, download the CSR and upload the signed
+  certificate with its approved CA chain. Rasul verifies the signature
+  chain, validity dates, client usage, and CSR match in either flow.
 
 For a new simulator, create its DFSP record and select its currency in
 Connection Manager. In Rasul, select the DFSP under **DFSP certificates**,
@@ -363,9 +390,65 @@ installed releases. It reports conflicts with existing callback URLs or
 ledger settings for review.
 
 For a real DFSP, select **Onboard DFSP** after validation to publish the
-certificate bundle and IP whitelist through MCM. For an existing sandbox
+certificate bundle through MCM and register the participant's ledger accounts
+under its Connection Manager ID and currency. The Hub must already have a
+compatible settlement model and active Hub accounts for the currency. Rasul
+opens the participant's accounts with zero position and zero debit cap, and the
+adapter area shows that it needs a real adapter. For an existing sandbox
 participant with active accounts, **Deploy adapter** can install or
 reconnect the simulator directly from the Hub participant list.
+
+### Connect a real DFSP adapter
+
+#### Deploy on a separate DFSP server
+
+1. Start Rasul on the DFSP's Ubuntu server and select **DFSP operator**. An
+   unattended installation can start it with `rasul -role dfsp`.
+2. Enter the exact participant ID registered in the Hub. Enter the staging
+   wallet or connector origin and its health path. When the wallet runs in
+   local K3s, enter its namespace to let it initiate transactions through
+   `scheme-adapter.rasul-dfsp-adapter.svc.cluster.local:4001`. The wallet must
+   implement the SDK Scheme Adapter backend API.
+3. Enter the Hub's HTTPS FSPIOP origins for party lookup, quotes, transfers,
+   and transaction requests. Use the same origin in each field if the Hub
+   provides one gateway for all four APIs. If the Hub requires an outbound
+   client certificate, upload the Hub CA bundle and the DFSP client cert/key.
+4. Point the adapter callback hostname at the DFSP server's Traefik HTTPS
+   ingress on port 443. Provide a matching server certificate chain and private
+   key. Use a certificate trusted by the Hub and enter the actual source IPs or
+   CIDRs seen by Traefik for Hub callback requests. The direct ingress expects
+   the Hub source address to be preserved. If there is an intermediate proxy,
+   handle access control at the trusted edge before allowing its source IP.
+5. Click **Deploy adapter** and check **Operation logs**. Rasul prepares K3s
+   and installs the adapter and persistent Redis. The dashboard saves the
+   configuration, stores TLS credentials in Kubernetes Secrets, and lets you
+   stop or start the adapter. Share the JWS public key with the Hub operator
+   if the Hub requires it for message verification.
+6. In **Hub Rasul**, choose **Use an existing adapter** for that participant.
+   Enter the callback HTTPS origin shown in the DFSP dashboard and use
+   `/health`. Verify the callbacks and exercise staging transfers in both
+   directions before using the connection.
+
+#### Connect from the Hub dashboard
+
+Select the onboarded participant and click **Connect real adapter**.
+
+- **Use an existing adapter** takes its HTTPS callback origin and a health
+  path. Rasul checks that endpoint from the Hub before registering callbacks.
+- **Deploy an SDK Scheme Adapter** creates a private adapter and persistent
+  Redis cache in `dfsp-real-<id>` on the connected Hub cluster. Provide the
+  staging wallet or core connector origin and a health path. The connector
+  must implement the SDK Scheme Adapter's backend API. HTTPS uses the
+  standard certificate trust store. Private in-cluster HTTP service addresses
+  are also supported. To send outbound requests, the wallet or connector
+  workload can call `scheme-adapter.dfsp-real-<id>.svc.cluster.local:4001`
+  from the Kubernetes namespace selected in the form.
+
+Rasul preserves any existing callback that points to a different address and
+reports the conflict. The managed deployment uses private cluster routing to
+the Hub as a staging profile. A successful connection checks HTTP reachability
+and stores callbacks. Validate your participant's message security and an
+end-to-end transfer against the staging backend before relying on it.
 
 **DFSP adapters** lists SDK Scheme Adapter workloads in the connected cluster,
 including the switch's built-in simulators and standalone DFSP releases. It
@@ -415,6 +498,42 @@ Update both party identifiers and the payer simulator URL to test a different
 configuration in the Testing Toolkit. The dashboard deploys sandbox adapters.
 Connection Manager, certificates for live DFSPs, and party provisioning are
 separate.
+
+### Run a transfer in Rasul
+
+1. Open **DFSP testing** and select two ready Rasul-managed simulators. Use a
+   currency with active position and settlement accounts for both DFSPs.
+2. Select **Check connections and accounts**. On a new sandbox Hub, choose
+   **Set up private MSISDN oracle**. Rasul installs the Mojaloop Oracle chart
+   in the Hub namespace and gives it a dedicated database in Hub MySQL.
+3. Choose **Register both test customers**. Use reserved synthetic numbers
+   from `12025550100` through `12025550199`. Rasul checks for an existing
+   customer or incompatible routing before writing the mappings.
+4. Select **Prepare payer sandbox funds** with an explicit target. Fund the
+   other DFSP as payer when testing the reverse direction.
+5. Select **Look up payee**, then **Request quote**. Review the resolved route,
+   amount, currency, and quote expiry before confirming the sandbox transfer.
+6. Review the final Hub state and the transfer ID. **Check transfer status**
+   reconciles an ambiguous submission without sending the transfer again.
+   **API logs** shows requests, responses, status codes, and elapsed time.
+   **Recent test runs** lists saved transfer IDs and their latest states.
+
+Use **Reverse direction** to swap both DFSPs and their test customer numbers.
+
+### Export a Testing Toolkit collection
+
+Set the participants, test numbers, currency, and amount on **DFSP testing**.
+Under **Testing Toolkit collection**, choose a suggested name or select
+**Custom name**. Choose whether to include the reverse direction, then select
+**Download TTK collection**.
+Import the JSON with **Test Runner → Collection Manager → Import File** in
+the Testing Toolkit. Select the imported file and click **Run**.
+
+The generated collection calls Rasul’s HTTPS dashboard and reports the
+verified payee, quote, and final transfer state. Each direction has its own
+one-use, 24-hour permission for the selected sandbox test. Export a new
+collection to repeat the tests. Prepare the test customers and sandbox funds
+in Rasul before running the collection.
 
 ## CLI deployments
 

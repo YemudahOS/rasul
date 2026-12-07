@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ type dfspParticipant struct {
 	ID         string `json:"id"`
 	Active     bool   `json:"active"`
 	Deployable bool   `json:"deployable"`
+	Real       bool   `json:"real,omitempty"`
+	Connection string `json:"connection,omitempty"`
 }
 
 type dfspAdapter struct {
@@ -60,7 +63,7 @@ func (c cluster) participants(ctx context.Context) ([]dfspParticipant, error) {
 	byID := make(map[string]dfspParticipant, len(participants))
 	for _, p := range participants {
 		if isParticipantID(p.Name) {
-			byID[p.Name] = dfspParticipant{p.Name, p.IsActive == 1, dfspID.MatchString(p.Name)}
+			byID[p.Name] = dfspParticipant{ID: p.Name, Active: p.IsActive == 1, Deployable: dfspID.MatchString(p.Name)}
 		}
 	}
 	result := make([]dfspParticipant, 0, len(byID))
@@ -213,6 +216,15 @@ func (d *dashboard) dfspInventory(w http.ResponseWriter, r *http.Request) {
 	}()
 	adapters, adapterErr := d.cluster.adapters(ctx)
 	ledger := <-participantResults
+	realDFSPs, _ := d.cluster.realDFSPRecords(ctx)
+	for i, participant := range ledger.participants {
+		connection, registered := realDFSPs[participant.ID]
+		if registered || slices.ContainsFunc(adapters, func(a dfspAdapter) bool { return a.Backend == "real" && a.DFSP == participant.ID }) {
+			ledger.participants[i].Real = true
+			ledger.participants[i].Deployable = false
+			ledger.participants[i].Connection = connection
+		}
+	}
 	result := inventory{Participants: ledger.participants, Adapters: adapters}
 	if ledger.err != nil {
 		result.ParticipantError = "Could not load DFSP IDs from the Hub ledger. Check that the switch is deployed and reachable."

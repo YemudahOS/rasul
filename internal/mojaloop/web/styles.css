@@ -22,6 +22,13 @@ h2 { font-size: 1.18rem; letter-spacing: -.025em; margin: 0; }
 p { color: var(--muted); line-height: 1.55; }
 .summary { margin: 8px 0 27px; }
 .grid { display: grid; grid-template-columns: 1fr 1.34fr; gap: 18px; }
+.role-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.dfsp-operator > .panel { margin-bottom: 18px; }
+.dfsp-operator fieldset { margin: 20px 0; border: 1px solid var(--line); border-radius: 8px; padding: 14px; }
+.dfsp-operator legend { font-weight: 650; padding-inline: 6px; }
+.dfsp-operator .role-grid input { display: block; width: 100%; margin: 7px 0 0; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
+#dfsp-log { white-space: pre-wrap; max-height: 20rem; overflow: auto; background: #182b27; color: white; padding: 14px; border-radius: 8px; }
+#startup-error, #dfsp-error { color: #942b26; }
 .panel { background: white; border: 1px solid var(--line); border-radius: 15px; padding: 23px; }
 .setup-card { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; margin-bottom: 18px; }
 .setup-card .hint { margin-bottom: 0; }
@@ -73,6 +80,8 @@ button:disabled { opacity: .55; cursor: default; }
 .setup-dialog h3 { margin: 0; }
 .setup-dialog textarea, .setup-dialog input[type=url], .setup-dialog input[type=password], #vault-config-form input { display: block; width: 100%; margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font: .85rem ui-monospace, monospace; }
 .setup-dialog textarea { resize: vertical; }
+#real-adapter-form input[type=text] { display: block; width: 100%; margin: 8px 0 12px; padding: 10px; border: 1px solid var(--line); border-radius: 6px; font: .85rem ui-monospace, monospace; }
+#real-adapter-error { color: #942b26; background: #fbecea; padding: 10px; border-radius: 6px; }
 #dfsp-certificates details { margin-top: 12px; }
 #dfsp-certificates details label { display: block; margin-top: 9px; }
 #dfsp-certificates input[type=password], #dfsp-certificates input[type=file] { display: block; width: 100%; margin: 8px 0 12px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; font: inherit; }
@@ -84,8 +93,27 @@ tbody tr:last-child td { border: 0; }
 td { font-size: .88rem; }
 .release-state { color: #255d49; font-weight: 650; }
 .release-state[data-state=failed] { color: #8a3832; }
+.testing-link { color: var(--accent); font-weight: 650; }
+.testing-home { color: inherit; }
+.testing-home.brand { text-decoration: none; }
+.test-fields { display: grid; gap: 14px 18px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.test-form input, .test-funding input:not([type="checkbox"]) {
+  display: block; width: 100%; margin-top: 7px; border: 1px solid #aabfb6;
+  border-radius: 7px; padding: 10px 12px; font: inherit; color: inherit;
+}
+.test-funding { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; margin-top: 18px; }
+.test-funding .check { margin: 0 4px 10px; }
+.test-form .hint { margin-top: 12px; }
+#test-status { overflow-wrap: anywhere; }
+#test-status[data-state="failed"] { color: #842d2d; }
+.test-run { display: grid; gap: 9px 16px; grid-template-columns: max-content 1fr; font-size: .9rem; }
+.test-run dt { font-weight: 650; }
+.test-run dd { color: var(--muted); margin: 0; overflow-wrap: anywhere; }
+.test-trace { border-top: 1px solid var(--line); padding: 11px 0; }
+.test-trace summary { cursor: pointer; overflow-wrap: anywhere; font-size: .89rem; }
+.test-json { overflow: auto; max-height: 320px; background: #182b27; color: #e3f1ec; padding: 12px; border-radius: 7px; font-size: .82rem; }
 @media (max-width: 740px) {
-  .grid { grid-template-columns: 1fr; }
+  .grid, .test-fields { grid-template-columns: 1fr; }
   .layout { padding-inline: 16px; }
   main { padding-block: 26px 38px; }
   .panel { padding: 18px; }

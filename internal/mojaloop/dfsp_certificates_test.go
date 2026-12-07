@@ -73,6 +73,29 @@ func TestDFSPCertificateValidatesCSRAndClientUsage(t *testing.T) {
 	if err := validateSandboxLeaf(current, client, trust, "unexpected.example.com"); err == nil {
 		t.Fatal("accepted the wrong simulator identity")
 	}
+	target := cluster{vault: defaultVaultSettings(), run: func(_ context.Context, input []byte, _ string, _ ...string) ([]byte, error) {
+		var request struct{ CSR, CommonName string }
+		if err := json.Unmarshal(input, &request); err != nil {
+			t.Fatal(err)
+		}
+		if request.CSR == "" {
+			return json.Marshal(dfspVaultResponse{Root: trust.Root, Chain: trust.Root})
+		}
+		if request.CSR != current || request.CommonName != hostname {
+			t.Fatal("Vault signing request did not use the existing CSR and selected name")
+		}
+		return json.Marshal(dfspVaultResponse{Certificate: client})
+	}}
+	vaultCA, signed, err := target.signRealDFSPCertificate(context.Background(), hostname, mcmCA{}, mcmEnrollment{CSR: current}, func(string) {})
+	if err != nil || signed != client || !sameDFSPCA(vaultCA, trust) {
+		t.Fatalf("unexpected Vault-signed certificate bundle: %v", err)
+	}
+	if err := validateClientCertificate(current, signed, vaultCA); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := target.signRealDFSPCertificate(context.Background(), "", trust, mcmEnrollment{CSR: current}, func(string) {}); err == nil {
+		t.Fatal("signed an unnamed CSR without a requested DNS name")
+	}
 	trust.Chain = "-----BEGIN PRIVATE KEY-----\nYWJj\n-----END PRIVATE KEY-----"
 	if err := validateClientCertificate(current, client, trust); err == nil {
 		t.Fatal("accepted a private key in the CA chain")

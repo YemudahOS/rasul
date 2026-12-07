@@ -19,8 +19,12 @@ const environmentButton = document.querySelector("#environment-setup");
 const environmentDialog = document.querySelector("#environment-dialog");
 const environmentForm = document.querySelector("#environment-form");
 const environmentError = document.querySelector("#environment-error");
+const financeButton = document.querySelector("#install-finance");
+const financeLink = document.querySelector("#finance-link");
+const financeStatus = document.querySelector("#finance-status");
 const setupHelp = document.querySelector("#setup-help");
 const installMCMButton = document.querySelector("#install-mcm");
+const repairMCMButton = document.querySelector("#repair-mcm");
 const mcmConfig = document.querySelector("#mcm-config");
 const mcmValuesInput = document.querySelector("#mcm-values-input");
 const configureToolkitButton = document.querySelector("#configure-toolkit");
@@ -51,6 +55,7 @@ let releaseCheckComplete = false;
 let backendDeployed = false;
 let switchDeployed = false;
 let mcmInstallAvailable = false;
+let mcmRepairAvailable = false;
 let serverMCMValues = false;
 let toolkitConfigurationAvailable = false;
 let vaultInstalled = false;
@@ -92,6 +97,7 @@ function busy(active) {
   running = active;
   updateHubButtons();
   installMCMButton.disabled = active || !mcmInstallAvailable;
+  repairMCMButton.disabled = active || !mcmRepairAvailable;
   configureToolkitButton.disabled = active || !toolkitConfigurationAvailable;
   mcmDBButton.disabled = active;
   vaultInstallButton.disabled = active || vaultInstalled;
@@ -119,6 +125,7 @@ function updateHubButtons() {
     button.textContent = backend ? (deployed ? "Backend deployed" : "Deploy backend") :
       (deployed ? "Switch deployed" : "Deploy switch");
   }
+  financeButton.disabled = disabled || !switchDeployed;
 }
 
 function allowMCMInstall(available, hasServerValues) {
@@ -126,6 +133,12 @@ function allowMCMInstall(available, hasServerValues) {
   serverMCMValues = hasServerValues;
   installMCMButton.disabled = running || !available;
   installMCMButton.textContent = available && !hasServerValues ? "Configure Connection Manager" : "Install Connection Manager";
+}
+
+function allowMCMRepair(available) {
+  mcmRepairAvailable = available;
+  repairMCMButton.hidden = !available;
+  repairMCMButton.disabled = running || !available;
 }
 
 function allowToolkitConfiguration(available) {
@@ -148,7 +161,13 @@ async function loadSetup() {
 
 function updateAdapterForm() {
   dfspSelect.disabled = running || !participantsAvailable;
-  adapterButton.disabled = dfspSelect.disabled || !dfspSelect.value;
+  const selected = dfspSelect.selectedOptions[0];
+  const real = selected?.dataset.real === "true";
+  adapterButton.disabled = dfspSelect.disabled || !dfspSelect.value || real;
+  document.querySelector("#real-adapter-help").hidden = !real;
+  document.querySelector("#simulator-adapter-controls").hidden = real;
+  document.querySelector("#connect-real-adapter").hidden = !real;
+  document.querySelector("#connect-real-adapter").disabled = !real || running || selected.dataset.active !== "true";
 }
 
 function showOperation(state, text) {
@@ -172,6 +191,9 @@ async function loadReleases() {
     const data = await request("/api/deployments");
     backendDeployed = data.backendDeployed;
     switchDeployed = data.switchDeployed;
+    financeLink.hidden = !data.financeDeployed;
+    financeButton.hidden = data.financeDeployed;
+    financeStatus.textContent = data.financeDeployed ? "" : (switchDeployed ? "Ready to deploy" : "Deploy the Hub switch first");
     vaultInstalled = data.releases.some(release => release.namespace === "vault" && release.name === "vault" && release.chart.startsWith("vault-") && release.status === "deployed");
     vaultInstallButton.disabled = running || vaultInstalled;
     vaultSetupButton.disabled = running || vaultInstalled;
@@ -196,6 +218,8 @@ async function loadReleases() {
     message.textContent = "No Mojaloop releases found on this cluster.";
   } catch (error) {
     document.querySelector("#target").textContent = "Kubernetes unavailable";
+    financeLink.hidden = true;
+    financeStatus.textContent = "Could not check Finance Portal deployment.";
     table.hidden = true;
     message.hidden = false;
     message.textContent = error.message;
@@ -227,13 +251,17 @@ async function loadDFSPs() {
   for (const participant of participants) {
     const details = [...(backendsByDFSP.get(participant.id) || [])];
     if (!participant.active) details.push("Inactive");
-    if (!participant.deployable) details.push("Unsupported ID for deployment");
+    if (participant.connection) details.push("Callbacks registered");
+    else if (participant.real) details.push("Connect real adapter");
+    else if (!participant.deployable && !participant.real) details.push("Unsupported ID for deployment");
     const label = details.length ? participant.id + " — " + details.join(", ") : participant.id;
     const option = new Option(label, participant.id);
-    option.disabled = !participant.deployable;
+    option.disabled = !participant.deployable && !participant.real;
+    option.dataset.real = Boolean(participant.real);
+    option.dataset.active = Boolean(participant.active);
     dfspSelect.add(option);
   }
-  if (participants.some(p => p.id === selected && p.deployable)) dfspSelect.value = selected;
+  if (participants.some(p => p.id === selected && (p.deployable || p.real))) dfspSelect.value = selected;
   dfspHelp.textContent = data.participantError || (participants.length ?
     "Choose a participant from the Hub ledger." : "Set up a simulator from Connection Manager to register it in the Hub ledger.");
   updateAdapterForm();
@@ -307,7 +335,7 @@ async function watchOperation(refreshWhenDone = true) {
   }
 }
 
-async function submitOperation(path, body) {
+async function submitOperation(path, body, { onAccepted, onError } = {}) {
   if (polling || submitting) return;
   submitting = true;
   busy(true);
@@ -317,12 +345,14 @@ async function submitOperation(path, body) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body)
     });
+    onAccepted?.();
     showOperation(job.state, job.message);
     showLogs(job.log || "", job.logTruncated);
     await watchOperation();
   } catch (error) {
     busy(false);
-    showOperation("failed", error.message);
+    if (onError) onError(error.message);
+    else showOperation("failed", error.message);
   } finally {
     submitting = false;
   }
@@ -331,6 +361,7 @@ async function submitOperation(path, body) {
 for (const button of hubButtons) {
   button.addEventListener("click", () => submitOperation("/api/deployments", { component: button.dataset.component }));
 }
+financeButton.addEventListener("click", () => submitOperation("/api/finance/install", {}));
 mcmDBButton.addEventListener("click", () => mcmDBDialog.showModal());
 document.querySelector("#cancel-mcm-db").addEventListener("click", () => mcmDBDialog.close());
 mcmDBDialog.addEventListener("close", () => { mcmDBPassword.value = ""; });
@@ -536,6 +567,11 @@ installMCMButton.addEventListener("click", () => {
     submitOperation("/api/mcm/install", {});
   }
 });
+repairMCMButton.addEventListener("click", () => {
+  if (window.confirm("Confirm that no Helm install, upgrade, or rollback is still running for Connection Manager. Rasul will retry the release with its saved values and may restart the MCM workloads.")) {
+    submitOperation("/api/mcm/repair", { confirmed: true });
+  }
+});
 document.querySelector("#cancel-mcm-config").addEventListener("click", () => mcmConfig.close());
 mcmConfig.addEventListener("close", () => { mcmValuesInput.value = ""; });
 document.querySelector("#mcm-config-form").addEventListener("submit", event => {
@@ -552,10 +588,80 @@ configureToolkitButton.addEventListener("click", () => {
 });
 form.addEventListener("submit", event => {
   event.preventDefault();
+  if (adapterButton.disabled) return;
   const data = new FormData(form);
   submitOperation("/api/deployments", { component: "simulator", dfsp: data.get("dfsp"), callbacks: data.has("callbacks") });
 });
 dfspSelect.addEventListener("change", updateAdapterForm);
+
+const realAdapterDialog = document.querySelector("#real-adapter-dialog");
+const realAdapterForm = document.querySelector("#real-adapter-form");
+const realAdapterError = document.querySelector("#real-adapter-error");
+const realAdapterSubmit = document.querySelector("#real-adapter-submit");
+const realAdapterNamespace = realAdapterForm.elements.backendNamespace;
+const realAdapterNamespaceHelp = document.querySelector("#real-adapter-namespace-help");
+const realAdapterNamespaceHint = realAdapterNamespaceHelp.textContent;
+let realAdapterNamespaceLookup;
+async function loadRealAdapterNamespaces() {
+  realAdapterNamespaceLookup?.abort();
+  const lookup = new AbortController();
+  realAdapterNamespaceLookup = lookup;
+  const selected = realAdapterNamespace.value;
+  realAdapterNamespace.length = 1;
+  realAdapterNamespaceHelp.textContent = "Loading Kubernetes namespaces…";
+  try {
+    const names = await request("/api/dfsps/adapter-namespaces", { signal: lookup.signal });
+    if (lookup.signal.aborted) return;
+    for (const name of names) realAdapterNamespace.add(new Option(name, name));
+    if (names.includes(selected)) realAdapterNamespace.value = selected;
+    realAdapterNamespaceHelp.textContent = realAdapterNamespaceHint;
+  } catch (error) {
+    if (lookup.signal.aborted) return;
+    realAdapterNamespaceHelp.textContent = "Could not load Kubernetes namespaces. You can leave this blank for an external backend.";
+  }
+}
+function showRealAdapterError(message = "") {
+  realAdapterError.textContent = message;
+  realAdapterError.hidden = !message;
+}
+function updateRealAdapterForm() {
+  const deploy = realAdapterForm.elements.mode.value === "deploy";
+  document.querySelector("#existing-adapter-fields").hidden = deploy;
+  document.querySelector("#deploy-adapter-fields").hidden = !deploy;
+  realAdapterForm.elements.callbackURL.disabled = deploy;
+  realAdapterForm.elements.callbackURL.required = !deploy;
+  realAdapterForm.elements.backendURL.disabled = !deploy;
+  realAdapterForm.elements.backendURL.required = deploy;
+  realAdapterForm.elements.backendNamespace.disabled = !deploy;
+  realAdapterSubmit.textContent = deploy ? "Deploy and connect" : "Verify and connect";
+}
+document.querySelector("#connect-real-adapter").addEventListener("click", () => {
+  document.querySelector("#real-adapter-title").textContent = `Connect ${dfspSelect.value}'s adapter`;
+  realAdapterForm.reset();
+  showRealAdapterError();
+  updateRealAdapterForm();
+  realAdapterDialog.showModal();
+});
+document.querySelector("#cancel-real-adapter").addEventListener("click", () => realAdapterDialog.close());
+realAdapterForm.elements.mode.addEventListener("change", () => {
+  showRealAdapterError();
+  updateRealAdapterForm();
+  if (realAdapterForm.elements.mode.value === "deploy") loadRealAdapterNamespaces();
+});
+realAdapterForm.addEventListener("submit", async event => {
+  event.preventDefault();
+  const { confirmed, ...fields } = Object.fromEntries(new FormData(realAdapterForm));
+  showRealAdapterError();
+  realAdapterSubmit.disabled = true;
+  try {
+    await submitOperation("/api/dfsps/real-adapter", { ...fields, dfsp: dfspSelect.value, confirmed: Boolean(confirmed) }, {
+      onAccepted: () => realAdapterDialog.close(),
+      onError: showRealAdapterError
+    });
+  } finally {
+    realAdapterSubmit.disabled = false;
+  }
+});
 refresh.addEventListener("click", async () => {
   if (submitting) return;
   await Promise.all([loadInventory(), watchOperation(false)]);

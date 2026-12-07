@@ -19,13 +19,14 @@ function showForward(panel, state, error) {
   const missingMCM = isMCM && mcm === "missing";
   const installedMCM = isMCM && mcm === "installed";
   const retryMCM = isMCM && mcm === "failed";
+  const pendingMCM = isMCM && mcm?.startsWith("pending-");
   const start = panel.querySelector("[data-action=start]");
   const stop = panel.querySelector("[data-action=stop]");
   panel.querySelector(".forward-state").textContent = missingMCM ? "Not installed" :
-    installedMCM ? "Installed" : retryMCM ? "Install failed" : forwardStates[state] || "Unavailable";
+    installedMCM ? "Installed" : retryMCM ? "Install failed" : pendingMCM ? "Helm " + mcm : forwardStates[state] || "Unavailable";
   start.hidden = installedMCM;
   stop.hidden = installedMCM;
-  start.disabled = busy || missingMCM || retryMCM || !["stopped", "failed"].includes(state);
+  start.disabled = busy || missingMCM || retryMCM || pendingMCM || !["stopped", "failed"].includes(state);
   stop.disabled = busy || !["starting", "running"].includes(state);
   for (const link of panel.querySelectorAll("[data-forward-link]")) {
     if (isMCM) {
@@ -53,8 +54,16 @@ function showBrowserServices() {
     toolkitHelp.textContent = "Toolkit services could not be checked.";
   }
   const mcm = browserServices.mcm;
-  document.querySelector("#install-mcm").hidden = mcm === "installed" || mcm === "legacy";
+  const pendingMCM = mcm.startsWith("pending-");
+  document.querySelector("#install-mcm").hidden = mcm === "installed" || mcm === "legacy" || pendingMCM;
   allowMCMInstall(mcm === "missing" || mcm === "failed", browserServices.mcmInstall);
+  allowMCMRepair(browserServices.mcmRepair);
+  if (pendingMCM) {
+    mcmHelp.textContent = browserServices.mcmRepair ?
+      "If the Helm operation was interrupted, retry it with its saved settings." :
+      "Helm is still pending. Wait for the current operation to finish before retrying.";
+    return;
+  }
   switch (mcm) {
     case "missing":
       mcmHelp.textContent = browserServices.mcmInstall ? "Ready to install using the server's Helm values." :
@@ -71,7 +80,9 @@ function showBrowserServices() {
       mcmHelp.textContent = "Only part of the Connection Manager service is present. Inspect its release in mcm-test.";
       break;
     case "failed":
-      mcmHelp.textContent = "Retry installation with the Helm values for this release.";
+      mcmHelp.textContent = browserServices.mcmRepair ?
+        "Repair with the saved settings or provide updated Helm values." :
+        "Inspect the failed release in mcm-test.";
       break;
     default:
       mcmHelp.textContent = "Connection Manager services could not be checked.";

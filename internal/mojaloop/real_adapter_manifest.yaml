@@ -1,0 +1,219 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: scheme-adapter
+spec:
+  podSelector:
+    matchLabels:
+      app: scheme-adapter
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ printf "%q" .HubNamespace }}
+{{- if .Standalone }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+{{- end }}
+      ports:
+{{- if .Standalone }}
+        - {protocol: TCP, port: 4081}
+{{- else }}
+        - {protocol: TCP, port: 4000}
+{{- end }}
+{{- if .BackendNamespace }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ printf "%q" .BackendNamespace }}
+      ports:
+        - {protocol: TCP, port: 4001}
+{{- end }}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: scheme-adapter-cache
+spec:
+  accessModes: [ReadWriteOnce]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: scheme-adapter
+spec:
+  type: ClusterIP
+  selector:
+    app: scheme-adapter
+  ports:
+{{- if .Standalone }}
+    - {name: callbacks, port: 4081, targetPort: 4081}
+{{- else }}
+    - {name: callbacks, port: 4000, targetPort: 4000}
+{{- end }}
+{{- if .BackendNamespace }}
+    - {name: outbound, port: 4001, targetPort: 4001}
+{{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: scheme-adapter
+  labels:
+    rasul.mojaloop.io/dfsp: {{ printf "%q" .DFSP }}
+    rasul.mojaloop.io/backend: real
+  annotations:
+    rasul.mojaloop.io/backend-origin: {{ printf "%q" .BackendOrigin }}
+    rasul.mojaloop.io/backend-namespace: {{ printf "%q" .BackendNamespace }}
+spec:
+{{- if not .Standalone }}
+  replicas: 1
+{{- end }}
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: scheme-adapter
+  template:
+    metadata:
+      labels:
+        app: scheme-adapter
+{{- if .Standalone }}
+{{- if .Standalone.MutualTLS }}
+      annotations:
+        rasul.mojaloop.io/hub-client-tls-hash: {{ printf "%q" .Standalone.ClientTLSHash }}
+{{- end }}
+{{- end }}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: scheme-adapter
+          image: {{ .SDK }}
+          command: ["yarn", "start:api-svc"]
+          ports:
+            - {containerPort: 4000}
+            - {containerPort: 4001}
+          env:
+            - {name: DFSP_ID, value: {{ printf "%q" .DFSP }}}
+            - {name: BACKEND_ENDPOINT, value: {{ printf "%q" .BackendEndpoint }}}
+            - {name: PEER_ENDPOINT, value: {{ printf "%q" .Transfers }}}
+            - {name: ALS_ENDPOINT, value: {{ printf "%q" .ALS }}}
+            - {name: QUOTES_ENDPOINT, value: {{ printf "%q" .Quotes }}}
+            - {name: TRANSFERS_ENDPOINT, value: {{ printf "%q" .Transfers }}}
+            - {name: TRANSACTION_REQUESTS_ENDPOINT, value: {{ printf "%q" .TransactionRequests }}}
+            - {name: CACHE_URL, value: "redis://127.0.0.1:6379"}
+            - {name: ENABLE_BACKEND_EVENT_HANDLER, value: "false"}
+            - {name: ENABLE_FSPIOP_EVENT_HANDLER, value: "false"}
+            - {name: INBOUND_MUTUAL_TLS_ENABLED, value: "false"}
+            - {name: OUTBOUND_MUTUAL_TLS_ENABLED, value: {{ if .Standalone }}{{ printf "%q" (print .Standalone.MutualTLS) }}{{ else }}"false"{{ end }}}
+{{- if .Standalone }}
+{{- if .Standalone.MutualTLS }}
+            - {name: OUT_CA_CERT_PATH, value: "/hub-tls/ca.crt"}
+            - {name: OUT_CLIENT_CERT_PATH, value: "/hub-tls/tls.crt"}
+            - {name: OUT_CLIENT_KEY_PATH, value: "/hub-tls/tls.key"}
+{{- end }}
+{{- end }}
+            - {name: VALIDATE_INBOUND_JWS, value: "false"}
+            - {name: JWS_SIGN, value: "true"}
+            - {name: JWS_SIGN_PUT_PARTIES, value: "true"}
+            - {name: JWS_SIGNING_KEY_PATH, value: "/signing/private.key"}
+            - {name: AUTO_ACCEPT_PARTY, value: "false"}
+            - {name: AUTO_ACCEPT_QUOTES, value: "false"}
+            - {name: ENABLE_TEST_FEATURES, value: "false"}
+          volumeMounts:
+            - {name: signing, mountPath: /signing, readOnly: true}
+{{- if .Standalone }}
+{{- if .Standalone.MutualTLS }}
+            - {name: hub-tls, mountPath: /hub-tls, readOnly: true}
+{{- end }}
+{{- end }}
+          readinessProbe:
+            httpGet: {port: 4001, path: /}
+            initialDelaySeconds: 3
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 100m, memory: 128Mi}
+            limits: {cpu: "1", memory: 768Mi}
+        - name: cache
+          image: redis:7.4.7-alpine
+          args: ["redis-server", "--bind", "127.0.0.1", "--appendonly", "yes"]
+          volumeMounts:
+            - {name: cache, mountPath: /data}
+          readinessProbe:
+            exec:
+              command: ["redis-cli", "ping"]
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 256Mi}
+{{- if .UseBridge }}
+        - name: backend-https
+          image: {{ .SDK }}
+          command: {{ .BridgeArgs }}
+          env:
+            - {name: HTTPS_UPSTREAMS, value: {{ printf "%q" .HTTPSUpstreams }}}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+{{- end }}
+{{- if .Standalone }}
+        - name: callback-proxy
+          image: {{ .SDK }}
+          command: ["node", "-e", {{ printf "%q" .CallbackProxy }}]
+          ports:
+            - {containerPort: 4081}
+          readinessProbe:
+            httpGet: {port: 4081, path: /health}
+          resources:
+            requests: {cpu: 25m, memory: 32Mi}
+            limits: {cpu: 250m, memory: 128Mi}
+{{- end }}
+      volumes:
+        - name: signing
+          secret: {secretName: dfsp-jws}
+        - name: cache
+          persistentVolumeClaim: {claimName: scheme-adapter-cache}
+{{- if .Standalone }}
+{{- if .Standalone.MutualTLS }}
+        - name: hub-tls
+          secret: {secretName: rasul-hub-client-tls}
+{{- end }}
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: hub-callback-allowlist
+spec:
+  ipAllowList:
+    sourceRange:
+{{- range .Standalone.CallbackSources }}
+      - {{ printf "%q" . }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: scheme-adapter-callback
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: {{ .Namespace }}-hub-callback-allowlist@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+    - hosts: [{{ printf "%q" .Standalone.CallbackHost }}]
+      secretName: rasul-dfsp-callback-tls
+  rules:
+    - host: {{ printf "%q" .Standalone.CallbackHost }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: scheme-adapter
+                port: {name: callbacks}
+{{- end }}

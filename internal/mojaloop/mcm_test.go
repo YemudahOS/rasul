@@ -96,6 +96,28 @@ func TestMCMUIAuthFlagMatchesFrontendContract(t *testing.T) {
 	}
 }
 
+func TestMCMCertificateValidationUIUsesPinnedBundle(t *testing.T) {
+	source := []byte("      containers:\n        - name: connection-manager-ui\n      hostname: connection-manager-ui\n")
+	got, err := addMCMCertificateValidationUI(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, marker := range []string{
+		`(eq .Values.ui.image.version "v1.10.0")`,
+		"disabled:!o||s===Ss.VALID",
+		"validationState!==Ss.VALID",
+		"/app/server/build/index.html",
+		"/app/server/build/static/js",
+	} {
+		if !bytes.Contains(got, []byte(marker)) {
+			t.Errorf("missing %q in the patched UI template", marker)
+		}
+	}
+	if _, err := addMCMCertificateValidationUI([]byte("unexpected")); err == nil {
+		t.Fatal("accepted an unknown UI deployment template")
+	}
+}
+
 func TestBrowserServicesAndMCMInstallState(t *testing.T) {
 	const password = "sandbox-operator-password"
 	c := cluster{namespace: "mojaloop", switchRelease: "switch"}

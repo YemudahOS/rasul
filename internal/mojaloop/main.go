@@ -18,6 +18,7 @@ import (
 
 func Main() {
 	mode := flag.String("mode", "dashboard", "dashboard or mojaloop (single Helm deployment)")
+	role := flag.String("role", "", "dashboard role (hub or dfsp); omit to use startup selection")
 	listen := flag.String("listen", "127.0.0.1:9080", "loopback dashboard address")
 	publicURL := flag.String("public-url", "", "HTTPS dashboard URL served by a local reverse proxy")
 	toolkitURL := flag.String("toolkit-url", "", "HTTPS Testing Toolkit URL served by a separate protected route")
@@ -36,7 +37,7 @@ func Main() {
 	case "mojaloop":
 		err = options.deploy(ctx)
 	case "dashboard":
-		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"), *publicURL, *toolkitURL, *mcmURL, *mcmValues)
+		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"), *publicURL, *toolkitURL, *mcmURL, *mcmValues, *role)
 	default:
 		err = fmt.Errorf("unknown mode %q", *mode)
 	}
@@ -45,7 +46,7 @@ func Main() {
 	}
 }
 
-func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password, publicURL, toolkitURL, mcmURL, mcmValues string) error {
+func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password, publicURL, toolkitURL, mcmURL, mcmValues, requestedRole string) error {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil || !net.ParseIP(host).IsLoopback() {
 		return errors.New("-listen must be a loopback IP and port, such as 127.0.0.1:9080")
@@ -78,6 +79,7 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	if err != nil {
 		return err
 	}
+	hubOptions := toolkitURL != "" || mcmURL != "" || mcmValues != "" || namespace != "mojaloop" || switchRelease != "switch" || backendRelease != "backend"
 	if mcmValues == "" {
 		mcmValues = filepath.Join(home, "mcm-values.yaml")
 	}
@@ -99,38 +101,48 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 		kubeconfig: kubeconfig, context: o.kubeContext, namespace: namespace,
 		switchRelease: switchRelease, backendRelease: backendRelease, toolkitURL: toolkit.url, timeout: o.timeout, run: runCommand,
 	}
-	settingsPath := environmentPath(home, target)
-	vaultPath := strings.TrimSuffix(settingsPath, ".json") + "-vault.json"
-	vault, err := readVaultSettings(vaultPath)
-	if err != nil {
-		return fmt.Errorf("read Vault settings: %w", err)
-	}
-	saved, err := readEnvironment(settingsPath)
-	if err != nil {
-		return fmt.Errorf("read environment settings: %w", err)
-	}
-	if toolkitURL != "" {
-		saved.ToolkitURL = toolkit.url
-	}
-	if mcmURL != "" {
-		saved.MCMURL = mcm.url
-	}
-	saved, err = validateEnvironment(saved, proxy)
+	dashboard := newDashboard(ctx, target, password)
+	defer dashboard.forwards.close()
+	dashboard.publicOrigin = proxy
+	dashboard.roleFile = filepath.Join(home, ".config", "rasul", "dashboard-role.json")
+	hubOptions = hubOptions || (kubeconfig != managedConfig && kubeconfig != k3sAdminConfig)
+	dashboard.role, err = dashboardRole(dashboard.roleFile, requestedRole, hubOptions)
 	if err != nil {
 		return err
 	}
-	dashboard := newDashboard(ctx, target, password)
-	dashboard.publicOrigin = proxy
-	dashboard.mcmURL = mcm.url
-	dashboard.mcmValues = mcmValues
-	dashboard.environmentFile = settingsPath
-	dashboard.savedEnvironment = saved
-	dashboard.vaultFile = vaultPath
-	dashboard.vaultSettings = vault
-	dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)
-	defer dashboard.forwards.close()
-	if saved.KeepForward {
-		dashboard.forwards.set("toolkit", "start")
+	if dashboard.role == "" && existingHubDashboard(ctx, target) {
+		dashboard.role = roleHub
+	}
+	local := target
+	local.kubeconfig, local.context = managedConfig, "default"
+	dashboard.dfsp = local
+	dashboard.dfspBootstrap, dashboard.dfspSetupUnavailable = newUbuntuSetup(local, managedConfig)
+	if dashboard.role != roleDFSP {
+		dashboard.environmentFile = environmentPath(home, target)
+		dashboard.vaultFile = strings.TrimSuffix(dashboard.environmentFile, ".json") + "-vault.json"
+		dashboard.vaultSettings, err = readVaultSettings(dashboard.vaultFile)
+		if err != nil {
+			return fmt.Errorf("read Vault settings: %w", err)
+		}
+		saved, err := readEnvironment(dashboard.environmentFile)
+		if err != nil {
+			return fmt.Errorf("read environment settings: %w", err)
+		}
+		if toolkitURL != "" {
+			saved.ToolkitURL = toolkit.url
+		}
+		if mcmURL != "" {
+			saved.MCMURL = mcm.url
+		}
+		dashboard.savedEnvironment, err = validateEnvironment(saved, proxy)
+		if err != nil {
+			return err
+		}
+		dashboard.mcmURL, dashboard.mcmValues = mcm.url, mcmValues
+		dashboard.bootstrap, dashboard.setupUnavailable = newUbuntuSetup(target, managedConfig)
+		if dashboard.role == roleHub && saved.KeepForward {
+			dashboard.forwards.set("toolkit", "start")
+		}
 	}
 	server := &http.Server{
 		Addr: listen, Handler: dashboard.routes(),

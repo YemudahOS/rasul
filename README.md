@@ -1,8 +1,7 @@
 # Rasul
 
-Rasul is a local operator dashboard for a Mojaloop sandbox on Kubernetes. Use it
-to install the Hub and its example backend, launch a DFSP SDK Scheme Adapter
-with a simulator and Redis, and connect the adapter's callbacks to the Hub.
+Rasul is an operator dashboard for Mojaloop on Kubernetes. Use it to deploy a
+Hub or set up a standalone DFSP server that connects to an existing Hub.
 
 ## Build Rasul
 
@@ -33,12 +32,21 @@ the browser and keep it open.
 ssh -N -L 9080:127.0.0.1:9080 USER@SERVER
 ```
 
-On a fresh Ubuntu server, use **Set up Mojaloop** to install K3s and Helm,
-prepare cluster access, and deploy the example backend and Hub with the
-Testing Toolkit. The setup can invoke `sudo -n` for system changes. Use a root
-shell to start Rasul if your administrator account requires an interactive
-sudo password. To manage an existing cluster with a different kubeconfig,
-pass `-kubeconfig /path/to/config -kube-context CONTEXT`.
+On a fresh Ubuntu server, Rasul asks which dashboard to run and remembers your
+selection for subsequent launches. You can select the role from the command
+line with `rasul -role hub` or `rasul -role dfsp`.
+
+- **Hub operator** opens the Hub dashboard. **Set up Mojaloop** installs K3s,
+  Helm, the example backend and the Hub with the Testing Toolkit.
+- **DFSP operator** opens a dashboard for one participant. **Deploy adapter**
+  prepares local K3s, deploys the SDK Scheme Adapter and Redis, and provides
+  the HTTPS callback address for the Hub operator.
+
+Startup keeps the Hub dashboard for existing Hub deployments and explicit Hub
+configuration. Both roles can invoke `sudo -n` to prepare Ubuntu. If your
+account requires an interactive sudo password, start Rasul as root. To manage an
+existing Hub cluster, pass `-kubeconfig /path/to/config -kube-context CONTEXT`.
+DFSP setup uses the local managed K3s configuration.
 
 See the [Ubuntu sandbox setup](MOJALOOP.md) for the pinned versions, initial
 deployment, and DFSP testing workflow.

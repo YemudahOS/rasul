@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DFSP adapter | Rasul</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/dfsp-operator.js" defer></script>
+</head>
+<body>
+  <header class="top"><div class="layout top-inner"><span class="brand">Rasul</span><span class="target">DFSP operator</span></div></header>
+  <main class="layout dfsp-operator">
+    <h1>DFSP adapter</h1>
+    <p class="summary">Deploy this participant’s adapter and Redis on your Ubuntu server.</p>
+    <p id="dfsp-error" class="panel" role="alert" hidden></p>
+    <section class="panel">
+      <div class="section-head">
+        <h2>Adapter status</h2>
+        <strong id="dfsp-state" aria-live="polite">Checking status…</strong>
+      </div>
+      <p id="dfsp-handoff" hidden>In Hub Rasul, choose <strong>Use an existing adapter</strong> and enter <code id="dfsp-callback"></code> with health path <code>/health</code>.</p>
+      <div class="hub-actions">
+        <a id="dfsp-key" href="/api/dfsp-operator/signing-key" hidden>Download JWS public key</a>
+        <button class="secondary" type="button" id="dfsp-stop" disabled>Stop adapter</button>
+      </div>
+    </section>
+    <section class="panel" id="dfsp-operation" aria-labelledby="dfsp-logs-title" hidden>
+      <h2 id="dfsp-logs-title">Operation logs</h2>
+      <pre id="dfsp-log" tabindex="0"></pre>
+    </section>
+    <form id="dfsp-config" class="panel">
+      <h2>Adapter configuration</h2>
+      <fieldset>
+        <legend>Participant and wallet</legend>
+        <div class="role-grid">
+          <label>Hub participant ID<input name="dfsp" type="text" required maxlength="30" autocomplete="off"></label>
+          <label>Staging wallet or connector address<input name="backendURL" type="url" required></label>
+          <label>Wallet health path<input name="healthPath" type="text" value="/health" required></label>
+          <label>Wallet namespace (optional)<input name="backendNamespace" type="text" autocomplete="off"></label>
+        </div>
+        <p class="hint">Use a wallet that implements the SDK’s DFSP backend API. An in-cluster wallet’s namespace gets access to <code>scheme-adapter.rasul-dfsp-adapter.svc.cluster.local:4001</code>.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Hub FSPIOP addresses</legend>
+        <p class="hint">Use the HTTPS addresses provided by the Hub operator. If one gateway routes all four APIs, put its origin in each field.</p>
+        <div class="role-grid">
+          <label>Party lookup<input name="als" type="url" required></label>
+          <label>Quotes<input name="quotes" type="url" required></label>
+          <label>Transfers<input name="transfers" type="url" required></label>
+          <label>Transaction requests<input name="transactions" type="url" required></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend>HTTPS callbacks from the Hub</legend>
+        <div class="role-grid">
+          <label>Adapter DNS hostname<input name="callbackHost" type="text" required autocomplete="off"></label>
+          <label>Hub source IPs or CIDRs<input name="callbackSources" type="text" required autocomplete="off"></label>
+          <label>Server certificate chain (PEM)<input name="callbackCert" type="file" accept=".pem,.crt,.cer"></label>
+          <label>Server private key (PEM)<input name="callbackKey" type="file" accept=".pem,.key"></label>
+        </div>
+        <p class="hint">Point the hostname at this server’s Traefik ingress. Separate Hub source ranges with commas. Saved certificates are reused when both files are left blank.</p>
+      </fieldset>
+      <fieldset>
+        <legend>Adapter authentication to the Hub</legend>
+        <label class="check"><input name="mutualTLS" type="checkbox"> The Hub gateway requires a client certificate</label>
+        <div class="role-grid" id="dfsp-client-tls" hidden>
+          <label>Hub CA bundle (PEM)<input name="hubCA" type="file" accept=".pem,.crt,.cer"></label>
+          <label>DFSP client certificate chain (PEM)<input name="clientCert" type="file" accept=".pem,.crt,.cer"></label>
+          <label>DFSP client private key (PEM)<input name="clientKey" type="file" accept=".pem,.key"></label>
+        </div>
+      </fieldset>
+      <button class="primary" id="dfsp-deploy" type="submit" disabled>Deploy adapter</button>
+    </form>
+  </main>
+</body>
+</html>

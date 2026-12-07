@@ -69,6 +69,10 @@ func (d *dashboard) installMCM(w http.ResponseWriter, r *http.Request) {
 }
 
 func (c cluster) setupMCMWithValues(ctx context.Context, values string, progress func(string)) error {
+	return c.applyMCMValues(ctx, values, nil, progress)
+}
+
+func (c cluster) applyMCMValues(ctx context.Context, values string, recovery *mcmRevision, progress func(string)) error {
 	dir, err := os.MkdirTemp("", "rasul-mcm-values-")
 	if err != nil {
 		return err
@@ -78,7 +82,7 @@ func (c cluster) setupMCMWithValues(ctx context.Context, values string, progress
 	if err := os.WriteFile(path, []byte(values), 0600); err != nil {
 		return err
 	}
-	return c.setupMCM(ctx, path, progress)
+	return c.applyMCM(ctx, path, recovery, progress)
 }
 
 func (d *dashboard) mcmValuesPath() (string, error) {
@@ -97,6 +101,10 @@ func (d *dashboard) mcmValuesPath() (string, error) {
 }
 
 func (c cluster) setupMCM(ctx context.Context, values string, progress func(string)) error {
+	return c.applyMCM(ctx, values, nil, progress)
+}
+
+func (c cluster) applyMCM(ctx context.Context, values string, recovery *mcmRevision, progress func(string)) error {
 	path, err := localMojaloopFile("mcm-values", values)
 	if err != nil {
 		return err
@@ -107,6 +115,19 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 		return err
 	}
 	action, err := mcmReleaseAction(releases)
+	if recovery != nil {
+		matches := false
+		for _, item := range releases {
+			if item.Name == mcmRelease && item.Chart == recovery.Chart && item.Status == recovery.Status {
+				matches = true
+				break
+			}
+		}
+		if !matches {
+			return errors.New("Connection Manager Helm state changed; refresh Rasul before retrying")
+		}
+		action, err = "upgrade", nil
+	}
 	if err != nil {
 		return err
 	}
@@ -168,6 +189,10 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 	if err != nil {
 		return err
 	}
+	ui, err = addMCMCertificateValidationUI(ui)
+	if err != nil {
+		return err
+	}
 	if err := os.WriteFile(uiDeployment, ui, 0600); err != nil {
 		return err
 	}
@@ -189,6 +214,21 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 	if err := os.WriteFile(apiDeployment, apiTemplate, 0600); err != nil {
 		return err
 	}
+	// Give each attempt its own idempotent migration Job. A failed Job or a
+	// change to its database configuration must not block a new revision.
+	helpers := filepath.Join(chart, "templates", "_helpers.tpl")
+	source, err := os.ReadFile(helpers)
+	if err != nil {
+		return err
+	}
+	old := []byte(`dict "image" .Values.api.image.version "migrations" .Values.migrations`)
+	if bytes.Count(source, old) != 1 {
+		return errors.New("the migration Job does not match the pinned Connection Manager chart")
+	}
+	migration := bytes.Replace(source, old, append(bytes.Clone(old), []byte(` "revision" .Release.Revision`)...), 1)
+	if err := os.WriteFile(helpers, migration, 0600); err != nil {
+		return err
+	}
 	args := []string{action, mcmRelease, chart, "--namespace", mcmNamespace,
 		"--values", path, "--set-string", "fullnameOverride=" + mcmFullName,
 		"--wait", "--wait-for-jobs", "--hide-notes", "--timeout", c.timeout.String()}
@@ -205,6 +245,11 @@ func (c cluster) setupMCM(ctx context.Context, values string, progress func(stri
 		args = append(args, "--create-namespace")
 	} else {
 		progress("Retrying the failed Connection Manager release")
+	}
+	if recovery != nil {
+		if err := c.prepareMCMRetry(ctx, *recovery, progress); err != nil {
+			return err
+		}
 	}
 	if _, err := c.helm(ctx, args...); err != nil {
 		return err
@@ -226,6 +271,9 @@ func mcmReleaseAction(releases []release) (string, error) {
 		}
 		if item.Status == "failed" && item.Chart == mcmChart+"-"+mcmVersion {
 			return "upgrade", nil
+		}
+		if mcmPending(item.Status) && item.Chart == mcmChart+"-"+mcmVersion {
+			return "", fmt.Errorf("Connection Manager Helm is %s; use Repair Connection Manager in Browser access if the operation was interrupted", item.Status)
 		}
 		return "", fmt.Errorf("release %s is %s with chart %s; inspect Helm before retrying", item.Name, item.Status, item.Chart)
 	}

@@ -189,6 +189,9 @@ func (d *dashboard) applyEnvironment(ctx context.Context, req environmentRequest
 		if !deployed {
 			return errors.New("deploy a Hub release or select the example Hub installation before continuing")
 		}
+		if err := target.setupFinance(ctx, progress); err != nil {
+			return err
+		}
 	}
 	if req.ToolkitURL != "" {
 		if err := target.applyToolkitURL(ctx, progress); err != nil {
