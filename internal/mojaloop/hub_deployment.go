@@ -29,6 +29,7 @@ type hubStageStatus struct {
 	Name    string `json:"name"`
 	State   string `json:"state"`
 	Message string `json:"message,omitempty"`
+	Action  string `json:"action,omitempty"`
 }
 
 type hubStage struct {
@@ -39,6 +40,14 @@ type hubStage struct {
 type setupInputNeeded string
 
 func (e setupInputNeeded) Error() string { return string(e) }
+
+type vaultInputNeeded struct {
+	action  string
+	message setupInputNeeded
+}
+
+func (e vaultInputNeeded) Error() string { return e.message.Error() }
+func (e vaultInputNeeded) Unwrap() error { return e.message }
 
 func (d *dashboard) readHubDeployment() (hubDeployment, error) {
 	var plan hubDeployment
@@ -93,6 +102,10 @@ func (d *dashboard) deployHub(ctx context.Context, req environmentRequest, progr
 			var input setupInputNeeded
 			if errors.As(err, &input) {
 				status.State = "needs input"
+			}
+			var vaultInput vaultInputNeeded
+			if errors.As(err, &vaultInput) {
+				status.Action = vaultInput.action
 			}
 			status.Message = err.Error()
 			progress(stage.name + " · " + status.Message)
@@ -250,7 +263,7 @@ func (d *dashboard) ensureHubVault(ctx context.Context, req environmentRequest, 
 		}
 	}
 	if !strings.HasPrefix(health.state(), "Unsealed") {
-		return setupInputNeeded("Vault status: " + health.state() + ". Use Initialize or unseal Vault, then resume deployment.")
+		return vaultInputNeeded{"vault-recovery", setupInputNeeded("Vault status: " + health.state() + ". Use Initialize or unseal Vault, then resume deployment.")}
 	}
 	if target.vault.Address != "" {
 		progress("Reusing the configured Vault")
@@ -266,11 +279,11 @@ func (d *dashboard) ensureHubVault(ctx context.Context, req environmentRequest, 
 			}
 		}
 		if !dnsSubdomain(domain) || !strings.Contains(domain, ".") {
-			return setupInputNeeded("Enter a certificate DNS domain in Deploy Hub to configure the sandbox Vault issuer.")
+			return vaultInputNeeded{"vault-domain", "Enter a certificate DNS domain in Deploy Hub to configure the sandbox Vault issuer."}
 		}
 	}
 	if token == "" {
-		return setupInputNeeded("Vault is unsealed. Enter the Vault administrator token and certificate DNS domain in Deploy Hub to configure Connection Manager.")
+		return vaultInputNeeded{"vault-token", "Vault is unsealed. Enter the Vault administrator token and certificate DNS domain in Deploy Hub to configure Connection Manager."}
 	}
 	if err := target.prepareVaultMCM(ctx, token, domain, progress); err != nil {
 		return err

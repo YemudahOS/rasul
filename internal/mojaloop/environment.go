@@ -142,10 +142,11 @@ func (d *dashboard) environmentConfig(w http.ResponseWriter, _ *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, struct {
 		environmentSettings
-		CanInstallHub bool          `json:"canInstallHub"`
-		Deployment    hubDeployment `json:"deployment"`
-		GrafanaURL    string        `json:"grafanaURL"`
-	}{d.environment(), d.bootstrap != nil, plan, d.monitoringURL()})
+		CanInstallHub     bool          `json:"canInstallHub"`
+		ManagedVaultSetup bool          `json:"managedVaultSetup"`
+		Deployment        hubDeployment `json:"deployment"`
+		GrafanaURL        string        `json:"grafanaURL"`
+	}{d.environment(), d.bootstrap != nil, d.bootstrap != nil && d.vaultFile != "", plan, d.monitoringURL()})
 }
 
 func (d *dashboard) completeEnvironment(w http.ResponseWriter, r *http.Request) {

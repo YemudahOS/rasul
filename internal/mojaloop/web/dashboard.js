@@ -97,6 +97,7 @@ function busy(active) {
 
 let hubConfiguration;
 let hubNeedsResume = false;
+let resumeManagedVault = false;
 const hubStages = document.querySelector("#hub-stages");
 const vaultRecoveryButton = document.querySelector("#open-vault-recovery");
 
@@ -107,8 +108,11 @@ function updateHubButtons() {
   configureHubButton.hidden = !switchDeployed && !hubNeedsResume;
   configureHubButton.disabled = unavailable;
   configureHubButton.textContent = hubNeedsResume ? "Resume Hub deployment" : "Configure Hub";
+  configureHubButton.classList.toggle("primary", resumeManagedVault);
+  configureHubButton.classList.toggle("secondary", !resumeManagedVault);
   if (hubConfiguration) {
-    setupHelp.textContent = hubNeedsResume ? "Review the deployment steps and resume when ready." :
+    setupHelp.textContent = resumeManagedVault ? "Resume deployment to let AMDTK initialize and unseal the sandbox Vault." :
+      hubNeedsResume ? "Review the deployment steps and resume when ready." :
       switchDeployed ? "The Hub switch is deployed. Configure optional components or browser access." :
       "Deploy a sandbox on Ubuntu or complete setup on an existing Hub.";
   }
@@ -127,7 +131,10 @@ async function loadHubConfiguration() {
     const stages = hubConfiguration.deployment?.stages || [];
     const vault = stages.find(stage => stage.name === "Vault and certificate authority");
     hubNeedsResume = stages.some(stage => stage.state !== "complete");
-    vaultOperatorButton.hidden = vault?.state !== "needs input" || !vault.message?.includes("Initialize or unseal");
+    const legacyVaultPause = vault?.state === "needs input" && !vault.action && vault.message?.includes("Needs initialization");
+    resumeManagedVault = Boolean(hubConfiguration.managedVaultSetup && hubConfiguration.deployment?.sandboxMCM && legacyVaultPause);
+    vaultOperatorButton.hidden = vault?.state !== "needs input" ||
+      !(vault.action === "vault-recovery" || (!vault.action && !resumeManagedVault && vault.message?.includes("Initialize or unseal")));
     hubStages.replaceChildren();
     for (const { name, state, message } of stages) {
       const item = document.createElement("li");
@@ -135,7 +142,8 @@ async function loadHubConfiguration() {
       const label = document.createElement("strong");
       label.textContent = name;
       const detail = document.createElement("span");
-      detail.textContent = message ? `${state} · ${message}` : state;
+      detail.textContent = resumeManagedVault && name === "Vault and certificate authority" ?
+        "Ready to resume · AMDTK can initialize this sandbox Vault." : message ? `${state} · ${message}` : state;
       item.append(label, detail);
       hubStages.append(item);
     }
@@ -483,13 +491,16 @@ function updateHubForm() {
   f.mcmValues.disabled = !hasMCM || f.sandboxMCM.checked;
   const vault = hubConfiguration?.deployment?.stages?.find(stage => stage.name === "Vault and certificate authority");
   const database = hubConfiguration?.deployment?.stages?.find(stage => stage.name === "Connection Manager database");
-  const manualVaultToken = vault?.state === "needs input" && vault.message?.includes("administrator token");
+  const manualVaultToken = vault?.state === "needs input" &&
+    (vault.action === "vault-token" || (!vault.action && vault.message?.includes("administrator token")));
   document.querySelector("#environment-sandbox-vault").hidden = !hasMCM || !f.sandboxMCM.checked;
   document.querySelector("#environment-pki-settings").hidden = !hasMCM || !f.sandboxMCM.checked;
   document.querySelector("#environment-db-credentials").hidden = !hasMCM || !f.sandboxMCM.checked || database?.state !== "failed";
   document.querySelector("#environment-vault-credentials").hidden =
     !hasMCM || !f.sandboxMCM.checked || !manualVaultToken;
-  if (manualVaultToken && hasMCM && f.sandboxMCM.checked) document.querySelector("#environment-advanced").open = true;
+  if ((manualVaultToken || vault?.action === "vault-domain") && hasMCM && f.sandboxMCM.checked) {
+    document.querySelector("#environment-advanced").open = true;
+  }
 }
 
 async function openHubConfiguration(event) {

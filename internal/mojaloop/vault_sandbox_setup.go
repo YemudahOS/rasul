@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 )
 
 type sandboxVaultRecovery struct {
@@ -192,7 +193,25 @@ func (d *dashboard) sandboxVaultCredentials(ctx context.Context, c cluster, cfg 
 			}
 		}
 	}
-	if !strings.HasPrefix(health.state(), "Unsealed") {
+	if strings.HasPrefix(health.state(), "Unsealed") && health.Standby {
+		progress("Waiting for the single-node Vault to become active")
+		wait, cancel := context.WithTimeout(ctx, 30*time.Second)
+		defer cancel()
+		ticker := time.NewTicker(time.Second)
+		defer ticker.Stop()
+		for health.Standby {
+			select {
+			case <-wait.Done():
+				return sandboxVaultRecovery{}, errors.New("the sandbox Vault is unsealed but did not become active")
+			case <-ticker.C:
+				health, err = c.checkVault(wait, cfg.Address, cfg.CASecret)
+				if err != nil {
+					return sandboxVaultRecovery{}, err
+				}
+			}
+		}
+	}
+	if health.state() != "Unsealed" {
 		return sandboxVaultRecovery{}, errors.New("managed sandbox Vault did not unseal with its saved recovery shares")
 	}
 	return recovery, nil
