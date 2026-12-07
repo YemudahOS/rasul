@@ -179,6 +179,12 @@ func (d *dashboard) dfspSettingsPath() string {
 func (d *dashboard) dfspRoutes(static fs.FS) *http.ServeMux {
 	mux := http.NewServeMux()
 	serveDashboardAssets(mux, static, "dfsp-operator.html", "dfsp-operator.js")
+	mux.Handle("GET /monitoring.js", http.FileServerFS(static))
+	mux.Handle("GET /tazama.js", http.FileServerFS(static))
+	d.registerMonitoringRoutes(mux)
+	d.registerTazamaRoutes(mux)
+	mux.HandleFunc("GET /api/forwards", d.forwardStatus)
+	mux.HandleFunc("POST /api/forwards/{id}", d.changeForward)
 	mux.HandleFunc("GET /api/operation", d.operation)
 	mux.HandleFunc("GET /api/dfsp-operator", d.dfspStatus)
 	mux.HandleFunc("POST /api/dfsp-operator/deploy", d.deployDFSP)

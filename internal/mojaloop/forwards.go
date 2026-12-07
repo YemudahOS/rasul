@@ -17,6 +17,7 @@ type forwardTarget struct {
 var forwardTargets = []forwardTarget{
 	{"toolkit", "kube-system", "traefik", "8080:80"},
 	{"mcm", mcmNamespace, mcmLegacySvc, "8181:8080"},
+	{"grafana", monitoringNamespace, grafanaService, "8300:80"},
 }
 
 type forwardStatus struct {
@@ -38,11 +39,16 @@ type forwardManager struct {
 	wg      sync.WaitGroup
 	closed  bool
 	entries map[string]*portForward
+	targets []forwardTarget
 }
 
 func newForwardManager(ctx context.Context, run func(context.Context, forwardTarget, func()) error) *forwardManager {
-	manager := &forwardManager{ctx: ctx, run: run, entries: make(map[string]*portForward, len(forwardTargets))}
-	for _, target := range forwardTargets {
+	return newScopedForwardManager(ctx, run, forwardTargets)
+}
+
+func newScopedForwardManager(ctx context.Context, run func(context.Context, forwardTarget, func()) error, targets []forwardTarget) *forwardManager {
+	manager := &forwardManager{ctx: ctx, run: run, entries: make(map[string]*portForward, len(targets)), targets: targets}
+	for _, target := range targets {
 		manager.entries[target.id] = &portForward{target: target, status: forwardStatus{ID: target.id, State: "stopped"}}
 	}
 	return manager
@@ -51,8 +57,8 @@ func newForwardManager(ctx context.Context, run func(context.Context, forwardTar
 func (m *forwardManager) statuses() []forwardStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	result := make([]forwardStatus, 0, len(forwardTargets))
-	for _, target := range forwardTargets {
+	result := make([]forwardStatus, 0, len(m.targets))
+	for _, target := range m.targets {
 		result = append(result, m.entries[target.id].status)
 	}
 	return result
@@ -178,8 +184,15 @@ func (o *forwardOutput) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+func (d *dashboard) activeForwards() *forwardManager {
+	if d.currentRole() == roleDFSP {
+		return d.dfspForwards
+	}
+	return d.forwards
+}
+
 func (d *dashboard) forwardStatus(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, d.forwards.statuses())
+	writeJSON(w, http.StatusOK, d.activeForwards().statuses())
 }
 
 func (d *dashboard) changeForward(w http.ResponseWriter, r *http.Request) {
@@ -188,13 +201,14 @@ func (d *dashboard) changeForward(w http.ResponseWriter, r *http.Request) {
 	}
 	if decodeRequest(w, r, &req) {
 		id := r.PathValue("id")
-		if id == "toolkit" && req.Action == "stop" {
+		forwards := d.activeForwards()
+		if forwards == d.forwards && id == "toolkit" && req.Action == "stop" {
 			if err := d.clearAutoForward(); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "could not save the browser forward stop preference"})
 				return
 			}
 		}
-		if status, ok := d.forwards.set(id, req.Action); ok {
+		if status, ok := forwards.set(id, req.Action); ok {
 			writeJSON(w, http.StatusOK, status)
 			return
 		}

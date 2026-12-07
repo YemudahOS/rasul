@@ -30,6 +30,13 @@ p { color: var(--muted); line-height: 1.55; }
 #dfsp-log { white-space: pre-wrap; max-height: 20rem; overflow: auto; background: #182b27; color: white; padding: 14px; border-radius: 8px; }
 #startup-error, #dfsp-error { color: #942b26; }
 .panel { background: white; border: 1px solid var(--line); border-radius: 15px; padding: 23px; }
+.sign-in { max-width: 460px; margin-inline: auto; padding: 30px; }
+.sign-in-link {
+  display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px;
+  background: var(--accent); color: white; border-radius: 7px; font-weight: 650; text-decoration: none;
+}
+.sign-in-link:hover { filter: brightness(.93); }
+.session-sign-out { white-space: nowrap; }
 .setup-card { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 20px; margin-bottom: 18px; }
 .setup-card .hint { margin-bottom: 0; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }

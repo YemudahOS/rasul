@@ -398,6 +398,65 @@ adapter area shows that it needs a real adapter. For an existing sandbox
 participant with active accounts, **Deploy adapter** can install or
 reconnect the simulator directly from the Hub participant list.
 
+### Set up Tazama fraud monitoring
+
+In Rasul, open **Fraud monitoring** in either the **Hub operator** or **DFSP
+operator** role and click **Install Tazama**. Rasul installs the authenticated
+Tazama 4.0.0 Core services in `tazama-hub` or `tazama-dfsp` on that role's
+Ubuntu amd64 Kubernetes cluster. The installations have separate credentials and
+databases. The TMS and supporting services use private cluster addresses.
+
+Select **Connection Studio, Rule Studio and Case Management** to install the
+extensions, including DEMS and DEAPI. Select **Business intelligence and
+reporting** to add BIAR and its PostgreSQL replica along with the extensions.
+You can add these packages after installing Core. Check **Operation logs** for
+installation progress and use **Retry Tazama setup** if an installation was
+interrupted. The install does not publish browser routes for the extensions.
+
+Once TMS is ready, click **Run synthetic risk test**. Rasul submits a fictional
+ISO 20022 payment and its status message and checks that Tazama stored an
+evaluation for their reference. The reference appears in **Operation logs**.
+This test uses Tazama's sample rules 901 and 902. The Hub and DFSP adapter
+transaction streams require a separate integration before Tazama can monitor
+actual transfers or inform payment decisions.
+
+Keep a secured backup of the `tazama-<role>-<id>/secrets.json` file alongside
+the role's Rasul settings. Rasul reuses it when retrying or adding packages.
+
+### Monitor the Hub with Grafana
+
+In the Hub operator dashboard, open **Monitoring** and click **Install
+monitoring**. Rasul installs the pinned `kube-prometheus-stack` chart in
+`monitoring` and displays progress in **Operation logs**. Grafana retains its
+settings on a 2 GiB volume. Prometheus has a 10 GiB volume with seven days of
+retention and an 8 GB size limit.
+
+The **Mojaloop Hub** Grafana dashboard shows scrape health for Central Ledger,
+Account Lookup, Quoting, and ML API Adapter. It also charts the operation rates
+and durations exposed by those services, process memory, and container
+restarts. The bundled Kubernetes dashboards show node and workload metrics.
+Counters initialize as the Hub processes traffic. Alert delivery and log
+collection are separate from this installation.
+
+**Start browser access** forwards only Grafana to port 8300 on the server's
+loopback address. To use your existing Cloudflare Tunnel, create a dedicated
+HTTPS hostname protected by Cloudflare Access and point it at
+`http://127.0.0.1:8300`. Keep the origin Host header at its default. Save the
+HTTPS address in Rasul to enable **Open Grafana**. For an SSH tunnel, forward
+local port 8300 to server port 8300 and open `http://127.0.0.1:8300/`.
+**Initial Grafana login** shows the credentials supplied by Helm. Grafana keeps
+its own sign-in and password changes.
+
+In **DFSP operator** mode, **Monitoring → Install monitoring** becomes
+available after the local SDK Scheme Adapter is running. Rasul installs Helm
+if needed and deploys an independent Grafana and Prometheus release in
+`dfsp-monitoring`. The **DFSP Scheme Adapter** dashboard shows the local
+adapter's scrape health, CPU, memory, outbound request rate, and response
+duration. Prometheus scrapes the adapter's private metrics service on port
+4004. This profile provisions only the DFSP dashboard and scrapes no Hub or
+cluster-wide workloads. Configure the Grafana browser route against port 8300
+on the DFSP server using the same browser-access controls.
+
 ### Connect a real DFSP adapter
 
 #### Deploy on a separate DFSP server

@@ -1,0 +1,96 @@
+fullnameOverride: {{ .Release }}
+
+alertmanager:
+  enabled: false
+
+# K3s runs these components inside its server process and uses SQLite by default.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+kubeProxy:
+  enabled: false
+
+prometheus-node-exporter:
+  hostNetwork: false
+  service:
+    listenOnAllInterfaces: true
+
+{{ if .DFSP }}
+kubernetesServiceMonitors:
+  enabled: false
+kubeStateMetrics:
+  enabled: false
+nodeExporter:
+  enabled: false
+prometheusOperator:
+  namespaces:
+    releaseNamespace: true
+  serviceMonitor:
+    selfMonitor: false
+defaultRules:
+  create: false
+{{ else }}
+defaultRules:
+  rules:
+    etcd: false
+    kubeControllerManager: false
+    kubeSchedulerAlerting: false
+    kubeSchedulerRecording: false
+    kubeProxy: false
+{{ end }}
+
+prometheus:
+{{ if .DFSP }}
+  serviceMonitor:
+    selfMonitor: false
+{{ end }}
+  service:
+    type: ClusterIP
+  prometheusSpec:
+{{ if .DFSP }}
+    serviceMonitorNamespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: {{ .Namespace }}
+{{ end }}
+    scrapeInterval: 30s
+    retention: 7d
+    retentionSize: 8GB
+    resources:
+      requests:
+        cpu: 200m
+        memory: 512Mi
+    storageSpec:
+      volumeClaimTemplate:
+        spec:
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: 10Gi
+
+grafana:
+  fullnameOverride: {{ .Grafana }}
+{{ if .DFSP }}
+  defaultDashboardsEnabled: false
+  rbac:
+    namespaced: true
+  serviceMonitor:
+    enabled: false
+{{ end }}
+  service:
+    type: ClusterIP
+  persistence:
+    enabled: true
+    size: 2Gi
+  sidecar:
+    dashboards:
+      searchNamespace: {{ .Namespace }}
+    datasources:
+      searchNamespace: {{ .Namespace }}
+  grafana.ini:
+    auth.anonymous:
+      enabled: false
+    users:
+      allow_sign_up: false

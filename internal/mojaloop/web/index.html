@@ -6,8 +6,11 @@
   <title>Rasul · Mojaloop deployments</title>
   <link rel="stylesheet" href="/styles.css">
   <script src="/dashboard.js" defer></script>
+  <script src="/session.js" defer></script>
   <script src="/forwards.js" defer></script>
   <script src="/dfsp-certificates.js" defer></script>
+  <script src="/monitoring.js" defer></script>
+  <script src="/tazama.js" defer></script>
 </head>
 <body>
   <header class="top">
@@ -188,6 +191,38 @@
         </form>
       </dialog>
     </section>
+    <section class="panel releases" aria-labelledby="monitoring-title">
+      <div class="section-head">
+        <h2 id="monitoring-title">Monitoring</h2>
+        <span id="monitoring-state" role="status">Checking deployment…</span>
+      </div>
+      <p class="hint" id="monitoring-health"></p>
+      <ul id="monitoring-targets" hidden></ul>
+      <div class="hub-actions">
+        <button class="secondary" id="install-monitoring" type="button" disabled>Install monitoring</button>
+        <a id="open-grafana" target="_blank" rel="noopener" hidden>Open Grafana ↗</a>
+        <button class="secondary small" id="grafana-login" type="button" hidden>Initial Grafana login</button>
+        <button class="secondary small" id="grafana-forward" type="button" hidden>Start browser access</button>
+      </div>
+      <p class="hint" id="grafana-forward-status" role="status"></p>
+      <form id="grafana-address" hidden>
+        <label for="grafana-url">Grafana HTTPS address</label>
+        <input id="grafana-url" type="url" placeholder="https://grafana.example.com" aria-describedby="grafana-route">
+        <p class="hint" id="grafana-route">Point a protected route on this server to <code>http://127.0.0.1:8300</code>. Use Grafana’s own hostname and leave the origin Host header unchanged.</p>
+        <button class="secondary small" type="submit">Save address</button>
+      </form>
+      <p class="forward-error" id="monitoring-error" role="alert" hidden></p>
+      <dialog class="setup-dialog" id="grafana-credentials" aria-labelledby="grafana-credentials-title">
+        <h3 id="grafana-credentials-title">Initial Grafana login</h3>
+        <p class="hint">Use these credentials for the first Grafana sign-in. If you changed the password in Grafana, use that password.</p>
+        <label for="grafana-user">Username</label>
+        <input id="grafana-user" readonly>
+        <label for="grafana-password">Password</label>
+        <input id="grafana-password" readonly>
+        <form method="dialog"><button class="secondary" type="submit">Close</button></form>
+      </dialog>
+    </section>
+    <section class="panel releases" id="tazama" aria-labelledby="tazama-title"></section>
     <section class="panel releases" aria-labelledby="mcm-db-title">
       <h2 id="mcm-db-title">Connection Manager database</h2>
       <p class="hint">Use Hub MySQL for MCM or set the password for a database you already provisioned.</p>

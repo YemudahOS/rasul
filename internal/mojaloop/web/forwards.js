@@ -113,6 +113,7 @@ async function refreshForwards() {
     }
     const states = await request("/api/forwards");
     if (version !== forwardPollVersion) return;
+    window.dispatchEvent(new CustomEvent("rasul:forwards", { detail: states }));
     for (const status of states) {
       const panel = forwardPanels.get(status.id);
       if (panel && !forwardPending.has(status.id)) showForward(panel, status.state, status.error);

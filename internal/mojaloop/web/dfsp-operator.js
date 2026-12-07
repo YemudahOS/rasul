@@ -8,10 +8,8 @@ const clientTLS = document.querySelector("#dfsp-client-tls");
 let status;
 let busy = false;
 
-async function request(path, body) {
-  const response = await fetch(path, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
-  });
+async function request(path, options) {
+  const response = await fetch(path, options);
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || `Dashboard request failed (HTTP ${response.status}).`);
   return data;
@@ -25,6 +23,7 @@ function showError(message = "") {
 function controls() {
   deploy.disabled = busy || !status || Boolean(status.setupIssue);
   stop.disabled = busy || !["Ready locally", "Starting or unhealthy"].includes(status?.state);
+  window.dispatchEvent(new CustomEvent("rasul:busy", { detail: busy }));
 }
 
 function showClientTLS() {
@@ -50,6 +49,7 @@ async function loadStatus(fill = false) {
   deploy.textContent = settings.dfsp ? "Apply or start adapter" : "Deploy adapter";
   if (status.setupIssue) showError(status.setupIssue);
   controls();
+  window.dispatchEvent(new Event("rasul:inventory"));
 }
 
 async function watchOperation() {
@@ -67,13 +67,18 @@ async function watchOperation() {
   if (operation.state === "failed") showError(operation.message);
 }
 
-async function run(path, payload) {
+async function submitOperation(path, payload) {
+  if (busy) return;
   busy = true;
   showError();
   controls();
   try {
-    await request(path, payload);
-    for (const file of form.querySelectorAll("input[type=file]")) file.value = "";
+    await request(path, {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+    });
+    if (path === "/api/dfsp-operator/deploy") {
+      for (const file of form.querySelectorAll("input[type=file]")) file.value = "";
+    }
     await watchOperation();
     await loadStatus();
   } catch (failure) {
@@ -100,9 +105,9 @@ form.addEventListener("submit", async event => {
   }
   values.callbackSources = values.callbackSources.split(",").map(value => value.trim()).filter(Boolean);
   values.mutualTLS = form.elements.mutualTLS.checked;
-  if (!busy) await run("/api/dfsp-operator/deploy", values);
+  await submitOperation("/api/dfsp-operator/deploy", values);
 });
-stop.addEventListener("click", () => run("/api/dfsp-operator/stop", {}));
+stop.addEventListener("click", () => submitOperation("/api/dfsp-operator/stop", {}));
 
 showClientTLS();
 (async () => {

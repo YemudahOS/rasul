@@ -1,0 +1,66 @@
+{
+  "uid": "rasul-mojaloop-hub",
+  "title": "Mojaloop Hub",
+  "tags": ["mojaloop"],
+  "schemaVersion": 39,
+  "time": {"from": "now-6h", "to": "now"},
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Hub scrape targets up",
+      "gridPos": {"x": 0, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum(up{rasul_scope=\"hub\"})", "instant": true}]
+    },
+    {
+      "id": 2, "type": "stat", "title": "Hub scrape targets down",
+      "gridPos": {"x": 8, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "count(up{rasul_scope=\"hub\"}) - sum(up{rasul_scope=\"hub\"})", "instant": true}]
+    },
+    {
+      "id": 3, "type": "stat", "title": "Hub processes reporting memory",
+      "gridPos": {"x": 16, "y": 0, "w": 8, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "count(moja_process_resident_memory_bytes{rasul_scope=\"hub\"})", "instant": true}]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Operations per second",
+      "description": "Rates for instrumented operations. Prepare and fulfil measure the API adapter's work.",
+      "gridPos": {"x": 0, "y": 5, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "legendFormat": "Party lookup", "expr": "sum(rate(moja_ing_getPartiesByTypeAndID_count{rasul_scope=\"hub\"}[$__rate_interval]))"},
+        {"refId": "B", "legendFormat": "Quote", "expr": "sum(rate(moja_quotes_post_count{rasul_scope=\"hub\"}[$__rate_interval]))"},
+        {"refId": "C", "legendFormat": "Prepare", "expr": "sum(rate(moja_transfer_prepare_count{rasul_scope=\"hub\"}[$__rate_interval]))"},
+        {"refId": "D", "legendFormat": "Fulfil", "expr": "sum(rate(moja_transfer_fulfil_count{rasul_scope=\"hub\"}[$__rate_interval]))"}
+      ]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Operation duration p95",
+      "description": "Durations reflect each service's histogram. Use the Testing Toolkit to validate end-to-end transfers.",
+      "gridPos": {"x": 12, "y": 5, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "legendFormat": "Party lookup", "expr": "histogram_quantile(0.95, sum by (le) (rate(moja_ing_getPartiesByTypeAndID_bucket{rasul_scope=\"hub\"}[$__rate_interval])))"},
+        {"refId": "B", "legendFormat": "Quote", "expr": "histogram_quantile(0.95, sum by (le) (rate(moja_quotes_post_bucket{rasul_scope=\"hub\"}[$__rate_interval])))"},
+        {"refId": "C", "legendFormat": "Prepare", "expr": "histogram_quantile(0.95, sum by (le) (rate(moja_transfer_prepare_bucket{rasul_scope=\"hub\"}[$__rate_interval])))"}
+      ]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Hub process memory",
+      "gridPos": {"x": 0, "y": 13, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "sum by (service) (moja_process_resident_memory_bytes{rasul_scope=\"hub\"})"}]
+    },
+    {
+      "id": 7, "type": "timeseries", "title": "Hub container restarts over one hour",
+      "gridPos": {"x": 12, "y": 13, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum by (namespace, pod) (increase(kube_pod_container_status_restarts_total[1h]) and on (namespace, pod) up{rasul_scope=\"hub\"})"}]
+    }
+  ]
+}

@@ -37,7 +37,8 @@ func Main() {
 	case "mojaloop":
 		err = options.deploy(ctx)
 	case "dashboard":
-		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"), *publicURL, *toolkitURL, *mcmURL, *mcmValues, *role)
+		oidcConfig := keycloakConfig{issuer: os.Getenv("RASUL_KEYCLOAK_ISSUER"), clientID: os.Getenv("RASUL_KEYCLOAK_CLIENT_ID"), secret: os.Getenv("RASUL_KEYCLOAK_CLIENT_SECRET"), role: os.Getenv("RASUL_KEYCLOAK_ROLE")}
+		err = serveDashboard(ctx, *listen, *namespace, *switchRelease, *backendRelease, *options, os.Getenv("RASUL_PASSWORD"), *publicURL, *toolkitURL, *mcmURL, *mcmValues, *role, oidcConfig)
 	default:
 		err = fmt.Errorf("unknown mode %q", *mode)
 	}
@@ -46,17 +47,21 @@ func Main() {
 	}
 }
 
-func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password, publicURL, toolkitURL, mcmURL, mcmValues, requestedRole string) error {
+func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backendRelease string, o mojaloopOptions, password, publicURL, toolkitURL, mcmURL, mcmValues, requestedRole string, oidcConfig keycloakConfig) error {
 	host, _, err := net.SplitHostPort(listen)
 	if err != nil || !net.ParseIP(host).IsLoopback() {
 		return errors.New("-listen must be a loopback IP and port, such as 127.0.0.1:9080")
 	}
-	if len(password) < 16 {
-		return errors.New("set RASUL_PASSWORD to a password of at least 16 characters")
-	}
 	proxy, err := parsePublicOrigin(publicURL)
 	if err != nil {
 		return err
+	}
+	keycloak, err := newKeycloak(ctx, oidcConfig, proxy, &http.Client{Timeout: 10 * time.Second})
+	if err != nil {
+		return err
+	}
+	if keycloak == nil && len(password) < 16 {
+		return errors.New("set RASUL_PASSWORD to a password of at least 16 characters")
 	}
 	toolkit, err := parsePublicOrigin(toolkitURL)
 	if err != nil {
@@ -103,7 +108,9 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 	}
 	dashboard := newDashboard(ctx, target, password)
 	defer dashboard.forwards.close()
+	defer dashboard.dfspForwards.close()
 	dashboard.publicOrigin = proxy
+	dashboard.keycloak = keycloak
 	dashboard.roleFile = filepath.Join(home, ".config", "rasul", "dashboard-role.json")
 	hubOptions = hubOptions || (kubeconfig != managedConfig && kubeconfig != k3sAdminConfig)
 	dashboard.role, err = dashboardRole(dashboard.roleFile, requestedRole, hubOptions)
@@ -143,6 +150,9 @@ func serveDashboard(ctx context.Context, listen, namespace, switchRelease, backe
 		if dashboard.role == roleHub && saved.KeepForward {
 			dashboard.forwards.set("toolkit", "start")
 		}
+	}
+	if dashboard.role != "" && dashboard.monitoringURL() != "" {
+		dashboard.activeForwards().set("grafana", "start")
 	}
 	server := &http.Server{
 		Addr: listen, Handler: dashboard.routes(),

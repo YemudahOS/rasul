@@ -1,0 +1,59 @@
+{
+  "uid": "rasul-dfsp-adapter",
+  "title": "DFSP Scheme Adapter",
+  "tags": ["mojaloop", "dfsp"],
+  "schemaVersion": 39,
+  "time": {"from": "now-30m", "to": "now"},
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1, "type": "stat", "title": "Adapter metrics targets up",
+      "gridPos": {"x": 0, "y": 0, "w": 12, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "sum(up{rasul_scope=\"dfsp\"}) or vector(0)", "instant": true}]
+    },
+    {
+      "id": 2, "type": "stat", "title": "Adapter metrics targets down",
+      "gridPos": {"x": 12, "y": 0, "w": 12, "h": 5},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "targets": [{"refId": "A", "expr": "count(up{rasul_scope=\"dfsp\"} == 0) or vector(0)", "instant": true}]
+    },
+    {
+      "id": 3, "type": "timeseries", "title": "Outbound requests per second",
+      "description": "Requests sent by this adapter. Use staging transfer results to confirm end-to-end success.",
+      "gridPos": {"x": 0, "y": 5, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "ops"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "legendFormat": "Party lookup", "expr": "sum(rate(mojaloop_connector_outbound_party_lookup_request_count{rasul_scope=\"dfsp\"}[$__rate_interval]))"},
+        {"refId": "B", "legendFormat": "Quote", "expr": "sum(rate(mojaloop_connector_outbound_quote_request_count{rasul_scope=\"dfsp\"}[$__rate_interval]))"},
+        {"refId": "C", "legendFormat": "Transfer prepare", "expr": "sum(rate(mojaloop_connector_outbound_transfer_prepare_count{rasul_scope=\"dfsp\"}[$__rate_interval]))"}
+      ]
+    },
+    {
+      "id": 4, "type": "timeseries", "title": "Outbound response duration p95",
+      "gridPos": {"x": 12, "y": 5, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "s"}, "overrides": []},
+      "targets": [
+        {"refId": "A", "legendFormat": "Party lookup", "expr": "histogram_quantile(0.95, sum by (le) (rate(mojaloop_connector_outbound_party_lookup_latency_bucket{rasul_scope=\"dfsp\"}[$__rate_interval])))"},
+        {"refId": "B", "legendFormat": "Quote", "expr": "histogram_quantile(0.95, sum by (le) (rate(mojaloop_connector_outbound_quote_request_latency_bucket{rasul_scope=\"dfsp\"}[$__rate_interval])))"},
+        {"refId": "C", "legendFormat": "Transfer", "expr": "histogram_quantile(0.95, sum by (le) (rate(mojaloop_connector_outbound_transfer_latency_bucket{rasul_scope=\"dfsp\"}[$__rate_interval])))"}
+      ]
+    },
+    {
+      "id": 5, "type": "timeseries", "title": "Adapter process memory",
+      "gridPos": {"x": 0, "y": 13, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "bytes"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "mojaloop_connector_default_process_resident_memory_bytes{rasul_scope=\"dfsp\"}"}]
+    },
+    {
+      "id": 6, "type": "timeseries", "title": "Adapter process CPU",
+      "gridPos": {"x": 12, "y": 13, "w": 12, "h": 8},
+      "datasource": {"type": "prometheus", "uid": "prometheus"},
+      "fieldConfig": {"defaults": {"unit": "cores"}, "overrides": []},
+      "targets": [{"refId": "A", "expr": "rate(mojaloop_connector_default_process_cpu_seconds_total{rasul_scope=\"dfsp\"}[$__rate_interval])"}]
+    }
+  ]
+}

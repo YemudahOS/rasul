@@ -71,7 +71,7 @@ func subprocess(ctx context.Context, program string, args ...string) *exec.Cmd {
 	cmd.Env = make([]string, 0, len(env))
 	for _, entry := range env {
 		key, _, _ := strings.Cut(entry, "=")
-		if !strings.EqualFold(key, "RASUL_PASSWORD") {
+		if !strings.EqualFold(key, "RASUL_PASSWORD") && !strings.EqualFold(key, "RASUL_KEYCLOAK_CLIENT_SECRET") {
 			cmd.Env = append(cmd.Env, entry)
 		}
 	}

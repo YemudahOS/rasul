@@ -31,7 +31,9 @@ type dashboard struct {
 	context              context.Context
 	cluster              cluster
 	password             [32]byte
+	keycloak             *keycloakAuth
 	forwards             *forwardManager
+	dfspForwards         *forwardManager
 	publicOrigin         publicOrigin
 	mcmURL               string
 	mcmValues            string
@@ -52,10 +54,14 @@ type dashboard struct {
 }
 
 func newDashboard(ctx context.Context, target cluster, password string) *dashboard {
-	return &dashboard{
+	d := &dashboard{
 		context: ctx, cluster: target, password: sha256.Sum256([]byte(password)), role: roleHub,
 		forwards: newForwardManager(ctx, target.runPortForward),
 	}
+	d.dfspForwards = newScopedForwardManager(ctx, func(ctx context.Context, f forwardTarget, ready func()) error {
+		return d.dfsp.runPortForward(ctx, f, ready)
+	}, []forwardTarget{{"grafana", dfspMonitoring.Namespace, dfspMonitoring.Grafana, "8300:80"}})
+	return d
 }
 
 func (d *dashboard) routes() http.Handler {
@@ -63,6 +69,8 @@ func (d *dashboard) routes() http.Handler {
 	mux.HandleFunc("GET /api/deployments", d.inventory)
 	mux.HandleFunc("GET /api/dfsps", d.dfspInventory)
 	mux.HandleFunc("GET /api/operation", d.operation)
+	d.registerMonitoringRoutes(mux)
+	d.registerTazamaRoutes(mux)
 	mux.HandleFunc("POST /api/deployments", d.deploy)
 	mux.HandleFunc("POST /api/dfsps/remove", d.removeAdapter)
 	mux.HandleFunc("POST /api/dfsps/certificates", d.dfspCertificates)
@@ -134,11 +142,12 @@ func (d *dashboard) routes() http.Handler {
 			d.runTTKScenario(w, r)
 			return
 		}
-		user, pass, ok := r.BasicAuth()
-		hash := sha256.Sum256([]byte(pass))
-		if !ok || user != "operator" || subtle.ConstantTimeCompare(hash[:], d.password[:]) != 1 {
-			w.Header().Set("WWW-Authenticate", `Basic realm="Rasul Mojaloop"`)
-			http.Error(w, "sign in to Rasul", http.StatusUnauthorized)
+		if d.keycloak != nil {
+			if !d.keycloak.authorize(w, r, origin, d.publicOrigin.url, files) {
+				return
+			}
+		} else if !d.basicAuthorized(r) {
+			basicChallenge(w)
 			return
 		}
 		if r.Method == http.MethodPost || r.Method == http.MethodPut {
@@ -147,6 +156,17 @@ func (d *dashboard) routes() http.Handler {
 				writeJSON(w, http.StatusForbidden, map[string]string{"error": "submit changes from the dashboard"})
 				return
 			}
+		}
+		switch {
+		case d.keycloak != nil && r.Method == http.MethodPost && r.URL.Path == "/auth/logout":
+			d.keycloak.signOut(w, r)
+			return
+		case r.Method == http.MethodGet && r.URL.Path == "/auth/session":
+			writeJSON(w, http.StatusOK, map[string]bool{"keycloak": d.keycloak != nil})
+			return
+		case r.Method == http.MethodGet && r.URL.Path == "/session.js":
+			files.ServeHTTP(w, r)
+			return
 		}
 		switch role {
 		case roleHub:
@@ -157,6 +177,17 @@ func (d *dashboard) routes() http.Handler {
 			startup.ServeHTTP(w, r)
 		}
 	})
+}
+
+func (d *dashboard) basicAuthorized(r *http.Request) bool {
+	user, pass, ok := r.BasicAuth()
+	hash := sha256.Sum256([]byte(pass))
+	return ok && user == "operator" && subtle.ConstantTimeCompare(hash[:], d.password[:]) == 1
+}
+
+func basicChallenge(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", `Basic realm="Rasul Mojaloop"`)
+	http.Error(w, "sign in to Rasul", http.StatusUnauthorized)
 }
 
 func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
@@ -177,8 +208,9 @@ func (d *dashboard) inventory(w http.ResponseWriter, r *http.Request) {
 		mcm := strings.HasPrefix(item.Chart, "connection-manager-")
 		vault := item.Namespace == vaultNamespace && item.Name == vaultChart
 		finance := item.Namespace == d.cluster.namespace && item.Name == financeRelease && item.isChart(financeChart)
+		monitoring := item.Namespace == monitoringNamespace && item.Name == monitoringRelease && item.isChart(monitoringChart)
 		financeDeployed = financeDeployed || (finance && item.Status == "deployed")
-		if hub || simulator || mcm || vault || finance {
+		if hub || simulator || mcm || vault || finance || monitoring {
 			result = append(result, item)
 		}
 	}
@@ -254,7 +286,7 @@ func (d *dashboard) startOperation(w http.ResponseWriter, component, dfsp, messa
 	d.latest = current
 	d.mu.Unlock()
 	timeout := 3*d.cluster.timeout + 2*time.Minute
-	if component == "setup" || component == "dfsp-deploy" {
+	if component == "setup" || component == "dfsp-deploy" || component == "tazama" {
 		timeout = 3*d.cluster.timeout + 20*time.Minute
 	} else if component == "environment" {
 		timeout = 4*d.cluster.timeout + 25*time.Minute
