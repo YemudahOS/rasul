@@ -122,6 +122,19 @@ func (c cluster) updateMCMIngress(ctx context.Context, raw []byte, name, host st
 		_, err = c.kubectl(ctx, nil, "--namespace", mcmNamespace, "patch", "ingress", name, "--type", "json", "--patch", string(patch))
 		return err
 	}
+	if name == managedMCMIngress && len(ingress.Spec.Rules) == 1 {
+		newPaths, err := mergeMCMPaths(ingress.Spec.Rules[0].HTTP.Paths, paths)
+		if err != nil {
+			return err
+		}
+		patch, _ := json.Marshal([]any{
+			map[string]any{"op": "test", "path": "/metadata/resourceVersion", "value": ingress.Metadata.ResourceVersion},
+			map[string]any{"op": "replace", "path": "/spec/rules/0/host", "value": host},
+			map[string]any{"op": "replace", "path": "/spec/rules/0/http/paths", "value": newPaths},
+		})
+		_, err = c.kubectl(ctx, nil, "--namespace", mcmNamespace, "patch", "ingress", name, "--type", "json", "--patch", string(patch))
+		return err
+	}
 	return fmt.Errorf("ingress %s has no rule for %s; use its existing hostname or review its Helm values", name, host)
 }
 
